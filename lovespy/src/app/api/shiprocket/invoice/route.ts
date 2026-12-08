@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getOrderById, updateOrder } from "@/lib/server/orders";
 import { getAdminSession } from "@/lib/server/session";
 import { escapeHtmlDeep } from "@/lib/server/escape";
+import { getStoreValue } from "@/lib/server/store";
+import { withSiteDefaults } from "@/lib/siteInfo";
 import { getShiprocketInvoice, isShiprocketSimulated } from "@/lib/shiprocket";
 
 export async function GET(request: Request) {
@@ -16,6 +18,7 @@ export async function GET(request: Request) {
     }
 
     const order: any = escapeHtmlDeep(await getOrderById(orderId));
+    const biz = escapeHtmlDeep(withSiteDefaults(await getStoreValue("lovespy_site_info")).business);
 
     if (!order) {
       return new Response("Order not found.", { status: 404 });
@@ -239,10 +242,9 @@ export async function GET(request: Request) {
               <div class="address-col">
                 <h3>Sold By (Billing Address):</h3>
                 <p>
-                  <strong>Lovespy Retail Private Limited</strong><br/>
-                  Plot 44, Okhla Industrial Area Phase 3<br/>
-                  New Delhi, Delhi - 110020<br/>
-                  GSTIN: 07AADCL9215A1Z2
+                  <strong>${biz.legalName}</strong><br/>
+                  ${biz.address.replace(/\n/g, "<br/>")}${biz.address ? "<br/>" : ""}
+                  ${biz.gstin ? `GSTIN: ${biz.gstin}` : ""}
                 </p>
               </div>
               <div class="address-col">

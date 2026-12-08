@@ -1,4 +1,5 @@
 import { isPublicKey, isCollectionKey, LEGACY_PRIVATE_KEYS } from "./storeKeys";
+import { DEFAULT_SITE_INFO, withSiteDefaults, SiteInfo } from "./siteInfo";
 
 
 // ==========================================
@@ -681,8 +682,20 @@ const saveToStorage = (key: string, data: any) => {
   if (isPublicKey(key)) localStorage.setItem(key, JSON.stringify(data));
   // Only a logged-in admin can change site content. Visitors' changes stay local.
   if (!adminMode) return;
+  if (key === "lovespy_products") {
+    // Send the stock numbers the admin was looking at, so the server can keep
+    // any sales that happened meanwhile (it applies only the admin's change).
+    const stockBaseline = productStockBaseline;
+    productStockBaseline = stockMap(data);
+    postJson("/api/db/sync", { key, value: data, stockBaseline }, key);
+    return;
+  }
   postJson("/api/db/sync", { key, value: data }, key);
 };
+
+const stockMap = (list: any[]): Record<string, number> =>
+  Object.fromEntries((Array.isArray(list) ? list : []).map((p: any) => [String(p.id), Number(p.stock) || 0]));
+let productStockBaseline: Record<string, number> = {};
 
 let productsList: ProductType[] = loadFromStorage("lovespy_products", defaultProducts);
 let hamperBoxesMock: HamperBox[] = loadFromStorage("lovespy_boxes", defaultHamperBoxes);
@@ -1137,6 +1150,17 @@ export const STORE_DEFAULTS: Record<string, any> = {
   lovespy_custom_categories: [],
   lovespy_wish_themes: defaultWishThemes,
   lovespy_coupons: defaultCoupons,
+  lovespy_site_info: DEFAULT_SITE_INFO,
+};
+
+// ==========================================
+// STORE INFO, CONTACT & POLICIES
+// ==========================================
+let siteInfoMock: SiteInfo = withSiteDefaults(loadFromStorage("lovespy_site_info", DEFAULT_SITE_INFO));
+export const getSiteInfo = (): SiteInfo => siteInfoMock;
+export const setSiteInfo = (info: SiteInfo) => {
+  siteInfoMock = withSiteDefaults(info);
+  saveToStorage("lovespy_site_info", siteInfoMock);
 };
 
 // ==========================================
@@ -1157,6 +1181,7 @@ export const hydrateStore = (data: Record<string, any>, isAdmin: boolean) => {
   }
   const has = (k: string) => Object.prototype.hasOwnProperty.call(data, k) && data[k] != null;
   if (has("lovespy_products")) productsList = data.lovespy_products;
+  productStockBaseline = stockMap(productsList);
   if (has("lovespy_boxes")) hamperBoxesMock = data.lovespy_boxes;
   if (has("lovespy_offers")) offersMock = data.lovespy_offers;
   if (has("lovespy_hero")) heroSettingsMock = data.lovespy_hero;
@@ -1167,6 +1192,7 @@ export const hydrateStore = (data: Record<string, any>, isAdmin: boolean) => {
   if (has("lovespy_showcase")) showcaseMediaMock = data.lovespy_showcase;
   if (has("lovespy_addons")) addonsMock = data.lovespy_addons;
   if (has("lovespy_wish_themes")) wishThemesMock = data.lovespy_wish_themes;
+  if (has("lovespy_site_info")) siteInfoMock = withSiteDefaults(data.lovespy_site_info);
   if (has("lovespy_hamper_components")) {
     Object.keys(HAMPER_COMPONENTS).forEach((k) => delete HAMPER_COMPONENTS[k]);
     Object.assign(HAMPER_COMPONENTS, data.lovespy_hamper_components);

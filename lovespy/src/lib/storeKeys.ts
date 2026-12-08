@@ -16,6 +16,7 @@ export const PUBLIC_STORE_KEYS = [
   "lovespy_hamper_components",
   "lovespy_custom_categories",
   "lovespy_wish_themes",
+  "lovespy_site_info",
 ] as const;
 
 /** Content only admins can read and change. */

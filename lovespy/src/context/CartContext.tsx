@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { getAddons } from "@/lib/db";
+import { getAddons, getProducts, getEffectiveStock } from "@/lib/db";
 
 export interface CartItem {
   id: string;
@@ -33,7 +33,10 @@ interface CartContextType {
   customHamper: CustomHamper;
   appliedCoupon: { code: string; type: string; value: number; minOrder: number } | null;
   useRewardPoints: boolean;
-  addToCart: (item: CartItem) => void;
+  /** Adds the item; returns false if nothing could be added (out of stock). */
+  addToCart: (item: CartItem) => boolean;
+  /** Fix quantities that are now above the available stock. Returns messages describing changes. */
+  reconcileCart: () => string[];
   removeFromCart: (id: string) => void;
   updateQty: (id: string, qty: number) => void;
   clearCart: () => void;
@@ -94,14 +97,56 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem("lovespy_cart", JSON.stringify(newCart));
   };
 
-  const addToCart = (item: CartItem) => {
+  // ---- Stock limits: the cart can never hold more units than are in stock ----
+  const productIdOf = (item: CartItem): string | null =>
+    item.type === "product" ? item.details?.productId || item.id : null;
+
+  /** Units of a product already in the cart (including inside custom hampers). */
+  const unitsInCart = (list: CartItem[], productId: string, excludeLineId?: string) =>
+    list.reduce((sum, line) => {
+      if (line.id === excludeLineId) return sum;
+      if (productIdOf(line) === productId) return sum + line.qty;
+      if (line.type === "custom-hamper" && Array.isArray(line.details?.items)) {
+        const it = line.details.items.find((x: any) => x.id === productId);
+        if (it) return sum + (it.qty || 0) * line.qty;
+      }
+      return sum;
+    }, 0);
+
+  const stockOf = (productId: string): number => {
+    const products = getProducts();
+    if (!products.some((p) => p.id === productId)) return Infinity;
+    return Math.max(0, getEffectiveStock(productId, products));
+  };
+
+  const productName = (productId: string, fallback: string) =>
+    getProducts().find((p) => p.id === productId)?.name || fallback;
+
+  const addToCart = (item: CartItem): boolean => {
+    let qty = item.qty;
+    const pid = productIdOf(item);
+    if (pid) {
+      const available = stockOf(pid) - unitsInCart(cart, pid);
+      if (available <= 0) {
+        alert(
+          stockOf(pid) <= 0
+            ? `Sorry, "${productName(pid, item.name)}" is out of stock.`
+            : `You already have all ${stockOf(pid)} available units of "${productName(pid, item.name)}" in your bag.`
+        );
+        return false;
+      }
+      if (qty > available) {
+        alert(`Only ${available} more of "${productName(pid, item.name)}" available — added ${available}.`);
+        qty = available;
+      }
+    }
     const existing = cart.find((i) => i.id === item.id && i.type === item.type);
     if (existing) {
-      existing.qty += item.qty;
-      saveCartToStorage([...cart]);
+      saveCartToStorage(cart.map((i) => (i === existing ? { ...i, qty: i.qty + qty } : i)));
     } else {
-      saveCartToStorage([...cart, item]);
+      saveCartToStorage([...cart, { ...item, qty }]);
     }
+    return true;
   };
 
   const removeFromCart = (id: string) => {
@@ -111,10 +156,54 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateQty = (id: string, qty: number) => {
     if (qty <= 0) {
       removeFromCart(id);
-    } else {
-      const updated = cart.map((i) => (i.id === id ? { ...i, qty } : i));
-      saveCartToStorage(updated);
+      return;
     }
+    const line = cart.find((i) => i.id === id);
+    const pid = line ? productIdOf(line) : null;
+    if (line && pid) {
+      const max = stockOf(pid) - unitsInCart(cart, pid, id);
+      if (qty > max) {
+        alert(max > 0 ? `Only ${max} of "${productName(pid, line.name)}" available.` : `Sorry, "${productName(pid, line.name)}" is out of stock.`);
+        qty = Math.max(0, max);
+        if (qty === 0) {
+          removeFromCart(id);
+          return;
+        }
+      }
+    }
+    const updated = cart.map((i) => (i.id === id ? { ...i, qty } : i));
+    saveCartToStorage(updated);
+  };
+
+  const reconcileCart = (): string[] => {
+    const messages: string[] = [];
+    const next: CartItem[] = [];
+    for (const line of cart) {
+      const pid = productIdOf(line);
+      if (!pid) {
+        next.push(line);
+        continue;
+      }
+      const products = getProducts();
+      const product = products.find((p) => p.id === pid);
+      if (!product || product.status === "draft") {
+        messages.push(`"${line.name}" is no longer available and was removed.`);
+        continue;
+      }
+      const max = stockOf(pid) - unitsInCart(next, pid);
+      if (max <= 0) {
+        messages.push(`"${product.name}" is out of stock and was removed.`);
+        continue;
+      }
+      if (line.qty > max) {
+        messages.push(`Only ${max} of "${product.name}" left — quantity updated.`);
+        next.push({ ...line, qty: max });
+      } else {
+        next.push(line);
+      }
+    }
+    if (messages.length) saveCartToStorage(next);
+    return messages;
   };
 
   const clearCart = () => {
@@ -156,10 +245,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const currentQty = customHamper.items.reduce((acc, i) => acc + i.qty, 0);
     if (currentQty >= customHamper.box.maxItems) return;
 
+    const inThisHamper = customHamper.items.find((i) => i.id === product.id)?.qty || 0;
+    const available = stockOf(product.id) - unitsInCart(cart, product.id) - inThisHamper;
+    if (available <= 0) {
+      alert(`Sorry, no more "${product.name}" in stock.`);
+      return;
+    }
+
     const existing = customHamper.items.find((i) => i.id === product.id);
     if (existing) {
-      existing.qty += 1;
-      setCustomHamper({ ...customHamper, items: [...customHamper.items] });
+      setCustomHamper({
+        ...customHamper,
+        items: customHamper.items.map((i) => (i.id === product.id ? { ...i, qty: i.qty + 1 } : i)),
+      });
     } else {
       setCustomHamper({
         ...customHamper,
@@ -339,6 +437,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         appliedCoupon,
         useRewardPoints,
         addToCart,
+        reconcileCart,
         removeFromCart,
         updateQty,
         clearCart,

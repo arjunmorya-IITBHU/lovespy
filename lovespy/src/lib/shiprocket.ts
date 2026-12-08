@@ -1,4 +1,6 @@
 import { getStoreSettings, setStoreSettings } from "./dbServer";
+import { getStoreValue } from "./server/store";
+import { withSiteDefaults } from "./siteInfo";
 
 // Helper to determine if we should run in simulated mode
 export async function isShiprocketSimulated(): Promise<boolean> {
@@ -313,6 +315,9 @@ export async function getShiprocketInvoice(orderId: string): Promise<string> {
 
 // FUTURE REQUIREMENT: Create Return Order in Shiprocket
 export async function createShiprocketReturn(order: any): Promise<{ return_order_id: string; return_shipment_id: string }> {
+  const siteInfo = withSiteDefaults(await getStoreValue("lovespy_site_info").catch(() => null));
+  const biz = siteInfo.business;
+  const siteContactPhone = siteInfo.contact.phone;
   const simulated = await isShiprocketSimulated();
   if (simulated) {
     return {
@@ -334,13 +339,15 @@ export async function createShiprocketReturn(order: any): Promise<{ return_order
     pickup_state: order.deliveryState || "Delhi",
     pickup_country: "India",
     pickup_phone: order.deliveryPhone || "9999999999",
-    shipping_customer_name: "Lovespy Returns",
-    shipping_address: "Lovespy Fulfillment Center, Plot 44, Okhla Industrial Area Phase 3",
+    // Return destination: your business address from Admin → Store Info & Contact.
+    // Update the city, pincode, state and phone below to match your warehouse.
+    shipping_customer_name: `${biz.legalName || "Lovespy"} Returns`,
+    shipping_address: biz.address || "Set your business address in Admin → Store Info & Contact",
     shipping_city: "New Delhi",
     shipping_pincode: "110020",
     shipping_state: "Delhi",
     shipping_country: "India",
-    shipping_phone: "8888888888",
+    shipping_phone: (siteContactPhone || "").replace(/\D/g, "").slice(-10) || "8888888888",
     order_items: (order.items || []).map((it: any) => ({
       name: it.name,
       sku: it.id,

@@ -83,6 +83,8 @@ import {
 } from "lucide-react";
 import Logo from "@/components/Logo";
 import { UploadingReader } from "@/lib/upload";
+import SiteInfoPanel from "@/components/admin/SiteInfoPanel";
+import InboxPanel from "@/components/admin/InboxPanel";
 
 export default function AdminDashboard() {
   const { isAdmin, authReady, adminLogin, adminLogout } = useAuth();
@@ -133,6 +135,8 @@ export default function AdminDashboard() {
     | "inventory"
     | "settings"
     | "themes"
+    | "storeinfo"
+    | "inbox"
   >("offers");
 
   // Internal component states synchronized with db.ts
@@ -1126,7 +1130,9 @@ export default function AdminDashboard() {
             { id: "coupons", label: "Coupons & Discounts", icon: Ticket },
             { id: "customers", label: "Customers Directory", icon: Users },
             { id: "themes", label: "Surprise Page Themes", icon: Award },
-            { id: "settings", label: "Delivery & Shiprocket Settings", icon: SettingsIcon }
+            { id: "settings", label: "Delivery & Shiprocket Settings", icon: SettingsIcon },
+            { id: "storeinfo", label: "Store Info & Contact", icon: Megaphone },
+            { id: "inbox", label: "Messages & Subscribers", icon: Users }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -2438,6 +2444,10 @@ export default function AdminDashboard() {
             </div>
           </div>
         )}
+
+        {activeTab === "storeinfo" && <SiteInfoPanel showToast={showToast} />}
+
+        {activeTab === "inbox" && <InboxPanel />}
 
         {activeTab === "settings" && (
 
@@ -3946,7 +3956,9 @@ export default function AdminDashboard() {
             </form>
           </div>
         </div>
-      )}\n\n      {/* Preview overlay modal */}
+      )}
+
+      {/* Preview overlay modal */}
       {previewSlide && (
         <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-8">
           <div className="relative w-full max-w-5xl rounded-3xl overflow-hidden min-h-[460px] bg-slate-900 border border-white/10 flex flex-col justify-center items-center shadow-2xl">

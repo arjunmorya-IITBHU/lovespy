@@ -63,7 +63,7 @@ export default function ProductDetail() {
     if (isOutOfStock) return;
     const isReadyMadeHamper = !product.is_hamper_item;
 
-    addToCart({
+    const added = addToCart({
       id: isReadyMadeHamper ? `${product.id}-${Date.now()}` : product.id,
       name: product.name,
       price: finalPrice,
@@ -80,14 +80,14 @@ export default function ProductDetail() {
         customizationCost
       } : undefined
     });
-    alert(`${product.name} added to cart bag!`);
+    if (added) alert(`${product.name} added to cart bag!`);
   };
 
   const handleBuyNow = () => {
     if (isOutOfStock) return;
     const isReadyMadeHamper = !product.is_hamper_item;
 
-    addToCart({
+    const added = addToCart({
       id: isReadyMadeHamper ? `${product.id}-${Date.now()}` : product.id,
       name: product.name,
       price: finalPrice,
@@ -104,7 +104,7 @@ export default function ProductDetail() {
         customizationCost
       } : undefined
     });
-    router.push("/cart");
+    if (added) router.push("/cart");
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {

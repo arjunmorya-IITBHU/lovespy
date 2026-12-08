@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getOrderById, updateOrder } from "@/lib/server/orders";
 import { getAdminSession } from "@/lib/server/session";
 import { escapeHtmlDeep } from "@/lib/server/escape";
+import { getStoreValue } from "@/lib/server/store";
+import { withSiteDefaults } from "@/lib/siteInfo";
 import { getShiprocketLabel, isShiprocketSimulated } from "@/lib/shiprocket";
 
 export async function GET(request: Request) {
@@ -16,6 +18,7 @@ export async function GET(request: Request) {
     }
 
     const order: any = escapeHtmlDeep(await getOrderById(orderId));
+    const biz = escapeHtmlDeep(withSiteDefaults(await getStoreValue("lovespy_site_info")).business);
 
     if (!order) {
       return new Response("Order not found.", { status: 404 });
@@ -211,7 +214,7 @@ export async function GET(request: Request) {
             <div class="address-section">
               <div class="section-title">Shipper (Return Address):</div>
               <div class="address-text" style="font-weight: 400; color: #334155;">
-                Lovespy Fulfillment Center, Plot 44, Okhla Industrial Area Phase 3, New Delhi, Delhi - 110020
+                <strong>${biz.legalName}</strong><br/>${biz.address.replace(/\n/g, "<br/>")}
               </div>
             </div>
 

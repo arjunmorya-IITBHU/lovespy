@@ -233,7 +233,7 @@ export default function Home() {
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
-    addToCart({
+    const added = addToCart({
       id: product.id,
       name: product.name,
       price: product.price,
@@ -241,7 +241,7 @@ export default function Home() {
       type: "product",
       image: product.image,
     });
-    alert(`${product.name} added to cart bag!`);
+    if (added) alert(`${product.name} added to cart bag!`);
   };
 
   // Helper to repeat items to ensure marquee track has enough items to scroll seamlessly

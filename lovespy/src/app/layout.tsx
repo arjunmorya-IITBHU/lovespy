@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Playfair_Display, Cormorant_Garamond } from "next/font/google";
 import "../styles/globals.css";
 import Navbar from "@/components/Navbar";
+import AnnouncementBar from "@/components/AnnouncementBar";
 import Footer from "@/components/Footer";
 import AvatarWidget from "@/components/AvatarWidget";
 import LoginModal from "@/components/LoginModal";
@@ -52,9 +53,7 @@ export default function RootLayout({
               <Suspense fallback={null}>
                 <ScrollToTop />
               </Suspense>
-              <div className="bg-brand-charcoal text-white py-2 text-center text-xs font-semibold overflow-hidden">
-                <span>💖 10% OFF on Orders Above ₹1,999! Code: LOVESPY10 💖</span>
-              </div>
+              <AnnouncementBar />
               <Navbar />
               <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 min-h-[70vh]">
                 {children}

@@ -43,7 +43,7 @@ export default function Navbar() {
           </Link>
           <Link href="/digital-wishes" className={`transition-colors ${pathname === "/digital-wishes" ? "text-brand-pink" : "text-brand-charcoal hover:text-brand-pink"}`}>Custom Surprise Page</Link>
           <Link href="/dashboard?tab=orders" className={`transition-colors ${pathname === "/dashboard" ? "text-brand-pink" : "text-brand-charcoal hover:text-brand-pink"}`}>Track Order</Link>
-          <a href="#contact" onClick={(e) => { e.preventDefault(); document.querySelector("footer")?.scrollIntoView({ behavior: "smooth" }); }} className="text-brand-charcoal hover:text-brand-pink transition-colors">Contact Us</a>
+          <Link href="/contact" className={`transition-colors ${pathname === "/contact" ? "text-brand-pink" : "text-brand-charcoal hover:text-brand-pink"}`}>Contact Us</Link>
         </nav>
 
         {/* Nav Icons */}
@@ -121,7 +121,7 @@ export default function Navbar() {
           </Link>
           <Link href="/digital-wishes" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Custom Surprise Page</Link>
           <Link href="/dashboard?tab=orders" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Track Order</Link>
-          <a href="#contact" onClick={(e) => { e.preventDefault(); setMobileMenuOpen(false); document.querySelector("footer")?.scrollIntoView({ behavior: "smooth" }); }} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Contact Us</a>
+          <Link href="/contact" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Contact Us</Link>
         </div>
       )}
     </header>

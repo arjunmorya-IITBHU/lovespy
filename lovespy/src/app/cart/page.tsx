@@ -20,7 +20,15 @@ export default function CartPage() {
     setUseRewardPoints,
     calculateSubtotal,
     calculateDetailedBreakdown,
+    reconcileCart,
   } = useCart();
+
+  // If stock changed since items were added, fix the cart and tell the customer.
+  useEffect(() => {
+    const msgs = reconcileCart();
+    if (msgs.length) alert(msgs.join("\n"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { user, openLoginModal } = useAuth();
   
   const [couponCode, setCouponCode] = useState("");

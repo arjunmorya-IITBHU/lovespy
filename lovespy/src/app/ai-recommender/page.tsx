@@ -62,7 +62,7 @@ export default function AiRecommender() {
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
-    addToCart({
+    const added = addToCart({
       id: product.id,
       name: product.name,
       price: product.price,
@@ -70,7 +70,7 @@ export default function AiRecommender() {
       type: "product",
       image: product.image,
     });
-    alert(`💖 Added ${product.name} to your Gifting Bag!`);
+    if (added) alert(`💖 Added ${product.name} to your Gifting Bag!`);
   };
 
   const handleReset = () => {

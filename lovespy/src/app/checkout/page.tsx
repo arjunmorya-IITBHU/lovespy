@@ -43,8 +43,16 @@ export default function CheckoutPage() {
     calculateDetailedBreakdown,
     clearCart,
     updateQty,
-    removeFromCart
+    removeFromCart,
+    reconcileCart,
   } = useCart();
+
+  // If stock changed since items were added, fix the cart and tell the customer.
+  useEffect(() => {
+    const msgs = reconcileCart();
+    if (msgs.length) alert(msgs.join("\n"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { user, openLoginModal } = useAuth();
 
   // Wizard state: 1: Cart Review, 2: Address, 3: Summary, 4: Payment

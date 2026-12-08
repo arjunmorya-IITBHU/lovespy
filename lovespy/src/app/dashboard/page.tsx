@@ -96,7 +96,7 @@ export default function Dashboard() {
   const handleWishlistAddToCart = (prodId: string) => {
     const p = products.find((prod: any) => prod.id === prodId);
     if (p) {
-      addToCart({
+      const added = addToCart({
         id: p.id,
         name: p.name,
         price: p.price,
@@ -104,7 +104,7 @@ export default function Dashboard() {
         type: "product",
         image: p.image,
       });
-      alert(`${p.name} added to cart!`);
+      if (added) alert(`${p.name} added to cart!`);
     }
   };
 
