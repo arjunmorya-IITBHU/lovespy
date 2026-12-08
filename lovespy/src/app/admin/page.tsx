@@ -82,25 +82,38 @@ import {
   Star
 } from "lucide-react";
 import Logo from "@/components/Logo";
+import { UploadingReader } from "@/lib/upload";
 
 export default function AdminDashboard() {
-  const { user } = useAuth();
+  const { isAdmin, authReady, adminLogin, adminLogout } = useAuth();
   const router = useRouter();
 
-  // Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Authentication State (verified by the server with a secure admin cookie)
+  const isAuthenticated = isAdmin;
+  const [adminUsername, setAdminUsername] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminLoginError, setAdminLoginError] = useState("");
+  const [adminLoggingIn, setAdminLoggingIn] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      const isProfileAdmin = user.name === "Arjun Morya" && user.phone === "9950669088";
-      if (isProfileAdmin) {
-        setIsAuthenticated(true);
-      } else {
-        alert("Unauthorized access. Admins only.");
-        router.push("/");
-      }
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminLoginError("");
+    setAdminLoggingIn(true);
+    const res = await adminLogin({ username: adminUsername.trim(), password: adminPassword });
+    setAdminLoggingIn(false);
+    if (res.success) {
+      setAdminPassword("");
+      // Reload so the admin-only data (orders, customers, coupons) is fetched.
+      window.location.reload();
+    } else {
+      setAdminLoginError(res.error || "Login failed.");
     }
-  }, [user, router]);
+  };
+
+  const handleAdminLogout = async () => {
+    await adminLogout();
+    window.location.href = "/";
+  };
 
   const [activeTab, setActiveTab] = useState<
     | "offers"
@@ -289,7 +302,9 @@ export default function AdminDashboard() {
     }
   };
 
-  const totalSales = ordersList.reduce((sum, o) => sum + (o.total || 0), 0) + surpriseOrdersList.length * 299;
+  const totalSales = ordersList
+    .filter((o) => !o.paymentStatus || o.paymentStatus === "paid")
+    .reduce((sum, o) => sum + (o.total || 0), 0);
 
 
 
@@ -920,7 +935,7 @@ export default function AdminDashboard() {
     fileInput.onchange = (e: any) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
+      const reader = new UploadingReader();
       reader.onload = (event: any) => {
         const url = event.target.result;
         const newSm: ShowcaseMedia = {
@@ -1012,19 +1027,62 @@ export default function AdminDashboard() {
     });
   };
 
-  // Loading view while verifying redirect
+  // Admin login
   if (!isAuthenticated) {
+    if (!authReady) return null;
     return (
       <div className="min-h-[60vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-md w-full text-center space-y-4 glass-card p-10 border border-brand-pink/20 rounded-3xl shadow-xl bg-white">
-          <Logo className="w-20 h-20 mx-auto animate-pulse-soft" />
-          <h2 className="text-xl font-display font-extrabold text-brand-charcoal">
-            Verifying Admin Session...
-          </h2>
-          <p className="text-xs text-brand-gray">
-            Redirecting to home page if not authenticated as Arjun Morya.
-          </p>
-        </div>
+        <form onSubmit={handleAdminLogin} className="max-w-md w-full space-y-5 glass-card p-10 border border-brand-pink/20 rounded-3xl shadow-xl bg-white">
+          <div className="text-center space-y-2">
+            <Logo className="w-20 h-20 mx-auto animate-pulse-soft" />
+            <h2 className="text-xl font-display font-extrabold text-brand-charcoal">Operator Login</h2>
+            <p className="text-xs text-brand-gray">Sign in with your admin credentials to manage the store.</p>
+          </div>
+          {adminLoginError && (
+            <div className="p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>{adminLoginError}</span>
+            </div>
+          )}
+          <div className="space-y-1.5 flex flex-col text-xs">
+            <label className="font-bold uppercase text-brand-gray tracking-wider">Username</label>
+            <div className="relative">
+              <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                required
+                autoComplete="username"
+                value={adminUsername}
+                onChange={(e) => setAdminUsername(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5 flex flex-col text-xs">
+            <label className="font-bold uppercase text-brand-gray tracking-wider">Password</label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={adminLoggingIn}
+            className="w-full py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all border-0 cursor-pointer disabled:opacity-50"
+          >
+            {adminLoggingIn ? "Signing in..." : "Sign In to Admin Panel"}
+          </button>
+          <button type="button" onClick={() => router.push("/")} className="w-full text-[11px] font-bold text-brand-gray hover:text-brand-pink bg-transparent border-0 cursor-pointer">
+            ← Back to store
+          </button>
+        </form>
       </div>
     );
   }
@@ -1045,6 +1103,9 @@ export default function AdminDashboard() {
           <div className="text-[10px] bg-slate-100 p-1.5 rounded-lg font-bold text-slate-700 mt-1">
             Total Sales: ₹{totalSales}
           </div>
+          <button onClick={handleAdminLogout} className="w-full text-[10px] font-bold text-brand-gray hover:text-brand-pink bg-transparent border-0 cursor-pointer pt-1">
+            Log out
+          </button>
         </div>
 
         <div className="glass-card rounded-2xl border-brand-pink/10 overflow-hidden text-[11px] font-bold flex flex-col bg-white">
@@ -1219,7 +1280,7 @@ export default function AdminDashboard() {
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const reader = new FileReader();
+                        const reader = new UploadingReader();
                         reader.onload = (event) => {
                           if (event.target?.result) {
                             setHeroSettings(prev => ({ ...prev, image: event.target!.result as string }));
@@ -1245,7 +1306,7 @@ export default function AdminDashboard() {
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const reader = new FileReader();
+                        const reader = new UploadingReader();
                         reader.onload = (event) => {
                           if (event.target?.result) {
                             setHeroSettings(prev => ({ ...prev, video: event.target!.result as string }));
@@ -1647,7 +1708,7 @@ export default function AdminDashboard() {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) {
-                            const reader = new FileReader();
+                            const reader = new UploadingReader();
                             reader.onload = (event) => {
                               if (event.target?.result) {
                                 handleUpdateAddon(ad.id, "image", event.target.result as string);
@@ -1948,12 +2009,7 @@ export default function AdminDashboard() {
                 <h2 className="font-display font-bold text-lg text-brand-charcoal">Registered customer Directory</h2>
                 <p className="text-[10px] text-brand-gray">Manage buyers database.</p>
               </div>
-              <button
-                onClick={handleAddCustomer}
-                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Customer profile
-              </button>
+              <span className="text-[10px] text-brand-gray font-semibold">Customers join by verifying their mobile number.</span>
             </div>
 
             <div className="overflow-x-auto border rounded-2xl bg-white shadow-sm">
@@ -3547,7 +3603,7 @@ export default function AdminDashboard() {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) {
-                          const reader = new FileReader();
+                          const reader = new UploadingReader();
                           reader.onload = (event) => {
                             if (event.target?.result) {
                               setEditingProduct((prev: any) => prev ? ({ ...prev, image: event.target!.result as string }) : null);
@@ -3580,7 +3636,7 @@ export default function AdminDashboard() {
                         
                         files.forEach(file => {
                           if (existingList.length >= 4) return;
-                          const reader = new FileReader();
+                          const reader = new UploadingReader();
                           reader.onload = (event) => {
                             if (event.target?.result) {
                               existingList.push(event.target.result as string);
@@ -4124,7 +4180,7 @@ export default function AdminDashboard() {
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const reader = new FileReader();
+                        const reader = new UploadingReader();
                         reader.onload = (event) => {
                           if (event.target?.result) {
                             setEditingSlide(prev => prev ? ({ ...prev, desktopImage: event.target!.result as string }) : null);
@@ -4150,7 +4206,7 @@ export default function AdminDashboard() {
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const reader = new FileReader();
+                        const reader = new UploadingReader();
                         reader.onload = (event) => {
                           if (event.target?.result) {
                             setEditingSlide(prev => prev ? ({ ...prev, mobileImage: event.target!.result as string }) : null);
@@ -4176,7 +4232,7 @@ export default function AdminDashboard() {
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const reader = new FileReader();
+                        const reader = new UploadingReader();
                         reader.onload = (event) => {
                           if (event.target?.result) {
                             setEditingSlide(prev => prev ? ({ ...prev, video: event.target!.result as string }) : null);

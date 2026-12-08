@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Logo from "@/components/Logo";
+import { hydrateStore } from "@/lib/db";
 
 export default function DbSyncProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
@@ -9,9 +10,9 @@ export default function DbSyncProvider({ children }: { children: React.ReactNode
 
   useEffect(() => {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-    fetch("/api/db/sync", { signal: controller.signal })
+    fetch("/api/db/sync", { signal: controller.signal, credentials: "same-origin", cache: "no-store" })
       .then((res) => {
         clearTimeout(timeoutId);
         if (!res.ok) {
@@ -21,28 +22,17 @@ export default function DbSyncProvider({ children }: { children: React.ReactNode
       })
       .then((data) => {
         if (data.success && data.data) {
-          // Clear current local cache to prevent any stale fallbacks
-          const authKey = localStorage.getItem("lovespy_user");
-          const tokenKey = localStorage.getItem("lovespy_token");
-          
-          localStorage.clear();
-          
-          // Re-insert authentication states so session is preserved
-          if (authKey) localStorage.setItem("lovespy_user", authKey);
-          if (tokenKey) localStorage.setItem("lovespy_token", tokenKey);
-
-          Object.keys(data.data).forEach((key) => {
-            localStorage.setItem(key, JSON.stringify(data.data[key]));
-          });
-          setLoaded(true);
+          hydrateStore(data.data, !!data.admin);
         } else {
-          console.warn("Database sync response was not successful. Falling back to local storage:", data.error);
-          setLoaded(true);
+          console.warn("Store data unavailable, showing cached catalog:", data.error);
+          hydrateStore({}, false);
         }
+        setLoaded(true);
       })
       .catch((err) => {
         clearTimeout(timeoutId);
-        console.warn("Failed to sync DB from MongoDB. Falling back to local storage cache:", err);
+        console.warn("Failed to load store data. Showing cached catalog:", err);
+        hydrateStore({}, false);
         setLoaded(true);
       });
   }, []);

@@ -2,22 +2,24 @@
 
 import React, { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { X, Sparkles, Phone, User, ShieldAlert } from "lucide-react";
+import { X, Sparkles, Phone, User, ShieldAlert, KeyRound } from "lucide-react";
 
 export default function LoginModal() {
-  const { isLoginModalOpen, closeLoginModal, loginWithoutOtp } = useAuth();
+  const { isLoginModalOpen, closeLoginModal, sendOTP, verifyOTP } = useAuth();
 
   const [nameInput, setNameInput] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [step, setStep] = useState<"details" | "otp">("details");
+  const [infoMsg, setInfoMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
   if (!isLoginModalOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const requestCode = async () => {
     setErrorMsg("");
-
+    setInfoMsg("");
     if (!nameInput.trim()) {
       setErrorMsg("Please enter your name.");
       return;
@@ -26,23 +28,50 @@ export default function LoginModal() {
       setErrorMsg("Please enter a valid 10-digit mobile number.");
       return;
     }
-
     setLoading(true);
-    const res = await loginWithoutOtp(nameInput, phoneInput);
+    const res = await sendOTP({ phone: phoneInput });
     setLoading(false);
+    if (res.success) {
+      setStep("otp");
+      setOtpInput("");
+      setInfoMsg([res.message, res.devHint].filter(Boolean).join(" "));
+    } else {
+      setErrorMsg(res.error || "Failed to send the code.");
+    }
+  };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step === "details") {
+      await requestCode();
+      return;
+    }
+    setErrorMsg("");
+    if (otpInput.length !== 6) {
+      setErrorMsg("Please enter the 6-digit code.");
+      return;
+    }
+    setLoading(true);
+    const res = await verifyOTP({ phone: phoneInput, otp: otpInput, name: nameInput.trim() });
+    setLoading(false);
     if (res.success) {
       setNameInput("");
       setPhoneInput("");
+      setOtpInput("");
+      setStep("details");
+      setInfoMsg("");
     } else {
-      setErrorMsg(res.error || "Failed to identify guest user.");
+      setErrorMsg(res.error || "Verification failed.");
     }
   };
 
   const handleClose = () => {
     setNameInput("");
     setPhoneInput("");
+    setOtpInput("");
+    setStep("details");
     setErrorMsg("");
+    setInfoMsg("");
     closeLoginModal();
   };
 
@@ -63,7 +92,9 @@ export default function LoginModal() {
             <Sparkles className="w-5 h-5 text-brand-pink" />
           </div>
           <h3 className="font-display font-bold text-xl text-brand-charcoal">Identification Details</h3>
-          <p className="text-xs text-brand-gray font-medium">Please enter your name and phone number to continue</p>
+          <p className="text-xs text-brand-gray font-medium">
+            {step === "details" ? "Please enter your name and phone number to continue" : `Enter the 6-digit code sent to +91 ${phoneInput}`}
+          </p>
         </div>
 
         {/* Error Messages */}
@@ -74,8 +105,16 @@ export default function LoginModal() {
           </div>
         )}
 
+        {infoMsg && !errorMsg && (
+          <div className="p-3 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-xl text-xs font-semibold">
+            {infoMsg}
+          </div>
+        )}
+
         {/* Guest Identification Form */}
         <form onSubmit={handleSubmit} className="space-y-4 text-xs text-brand-charcoal">
+          {step === "details" && (
+            <>
           {/* Full Name */}
           <div className="space-y-1.5 flex flex-col">
             <label className="font-bold uppercase text-brand-gray tracking-wider">Full Name *</label>
@@ -109,12 +148,44 @@ export default function LoginModal() {
             </div>
           </div>
 
+            </>
+          )}
+
+          {step === "otp" && (
+            <div className="space-y-1.5 flex flex-col">
+              <label className="font-bold uppercase text-brand-gray tracking-wider">Verification Code *</label>
+              <div className="relative">
+                <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  autoFocus
+                  maxLength={6}
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
+                  placeholder="6-digit code"
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold tracking-[0.3em]"
+                />
+              </div>
+              <div className="flex justify-between pt-1">
+                <button type="button" onClick={() => { setStep("details"); setErrorMsg(""); setInfoMsg(""); }} className="text-[10px] font-bold text-brand-gray hover:text-brand-pink bg-transparent border-0 cursor-pointer">
+                  Change number
+                </button>
+                <button type="button" disabled={loading} onClick={requestCode} className="text-[10px] font-bold text-brand-pink hover:underline bg-transparent border-0 cursor-pointer disabled:opacity-50">
+                  Resend code
+                </button>
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
             className="w-full py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all flex items-center justify-center gap-1.5 border-0 cursor-pointer disabled:opacity-50"
           >
-            {loading ? "Accessing Lovespy..." : "Access Dashboard / Proceed"}
+            {loading ? "Please wait..." : step === "details" ? "Send Verification Code" : "Verify & Continue"}
           </button>
         </form>
       </div>

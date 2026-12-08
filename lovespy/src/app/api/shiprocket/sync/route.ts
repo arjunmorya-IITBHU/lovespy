@@ -1,24 +1,24 @@
 import { NextResponse } from "next/server";
-import { getOrders, updateOrderDetails, dbConnect } from "@/lib/dbServer";
+import { dbConnect } from "@/lib/dbServer";
+import { updateOrder } from "@/lib/server/orders";
+import { getAdminSession } from "@/lib/server/session";
 import OrderModel from "@/models/Order";
 import { trackShiprocketAWB, isShiprocketSimulated } from "@/lib/shiprocket";
 
 export async function GET() {
+  const admin = await getAdminSession();
+  if (!admin) return NextResponse.json({ success: false, error: "Admin login required." }, { status: 401 });
   try {
     const simulated = await isShiprocketSimulated();
 
-    // 1. Gather all active orders from memory
-    let activeOrders = getOrders().filter((o: any) => 
-      (o.shiprocketOrderId || o.shiprocketAwb) && 
-      o.status !== "delivered"
-    );
+    const activeOrders: any[] = [];
 
     // 2. Fetch from MongoDB
     await dbConnect();
     const dbOrders = await OrderModel.find({
       $and: [
         { $or: [{ shiprocketOrderId: { $ne: "" } }, { shiprocketAwb: { $ne: "" } }] },
-        { status: { $ne: "delivered" } }
+        { status: { $nin: ["delivered", "cancelled", "refunded", "pending"] } }
       ]
     });
 
@@ -53,8 +53,9 @@ export async function GET() {
 
         const currentIdx = stages.indexOf(nextShiprocketStatus);
         if (currentIdx !== -1 && currentIdx < stages.length - 1) {
-          nextShiprocketStatus = stages[currentIdx + 1];
-          nextStatus = mainStatusMap[nextShiprocketStatus];
+          const next = stages[currentIdx + 1];
+          nextShiprocketStatus = next;
+          nextStatus = mainStatusMap[next];
         }
       } else if (order.shiprocketAwb) {
         // Live integration tracking query
@@ -97,7 +98,7 @@ export async function GET() {
         status: nextStatus as any
       };
       
-      await updateOrderDetails(order.id, updates);
+      await updateOrder(order.id, updates);
       updatesSummary.push({
         orderNumber: order.orderNumber,
         previousStatus: order.shiprocketStatus,

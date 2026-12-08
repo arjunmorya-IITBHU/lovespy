@@ -1,30 +1,18 @@
 import { NextResponse } from "next/server";
-import { getOrders, updateOrderDetails, dbConnect } from "@/lib/dbServer";
-import OrderModel from "@/models/Order";
+import { getOrderById, updateOrder } from "@/lib/server/orders";
+import { getAdminSession } from "@/lib/server/session";
 import { generateShiprocketAWB } from "@/lib/shiprocket";
 
 export async function POST(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) return NextResponse.json({ success: false, error: "Admin login required." }, { status: 401 });
   try {
     const { orderId } = await request.json();
     if (!orderId) {
       return NextResponse.json({ success: false, error: "Missing orderId parameter." }, { status: 400 });
     }
 
-    // Try to find the order
-    let order: any = null;
-    const orders = getOrders();
-    order = orders.find((o: any) => o.id === orderId || o.orderNumber === orderId);
-
-    // Fallback to MongoDB
-    if (!order) {
-      await dbConnect();
-      const isMongoId = orderId.match(/^[0-9a-fA-F]{24}$/);
-      const query = isMongoId ? { _id: orderId } : { orderNumber: orderId };
-      const orderDoc = await OrderModel.findOne(query);
-      if (orderDoc) {
-        order = orderDoc.toObject();
-      }
-    }
+    const order: any = await getOrderById(orderId);
 
     if (!order) {
       return NextResponse.json({ success: false, error: "Order not found." }, { status: 404 });
@@ -47,7 +35,7 @@ export async function POST(request: Request) {
       status: "packed" as const // Sync standard status to packed
     };
 
-    await updateOrderDetails(order.id, updates);
+    await updateOrder(order.id, updates);
 
     return NextResponse.json({
       success: true,

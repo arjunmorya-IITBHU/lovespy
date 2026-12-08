@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
-import { getOrders, updateOrderDetails, dbConnect } from "@/lib/dbServer";
+import { dbConnect } from "@/lib/dbServer";
 import OrderModel from "@/models/Order";
+import { updateOrder } from "@/lib/server/orders";
+import { safeEqual } from "@/lib/server/otp";
 
+/**
+ * Shiprocket status webhook. In the Shiprocket dashboard set the webhook URL to
+ * https://<your-domain>/api/shiprocket/webhook and the token to SHIPROCKET_WEBHOOK_TOKEN
+ * (Shiprocket sends it in the "x-api-key" header).
+ */
 export async function POST(request: Request) {
+  const expectedToken = process.env.SHIPROCKET_WEBHOOK_TOKEN || "";
+  const token = request.headers.get("x-api-key") || "";
+  if (!expectedToken || !token || !safeEqual(token, expectedToken)) {
+    return NextResponse.json({ success: false, error: "Unauthorized." }, { status: 401 });
+  }
   try {
     const payload = await request.json();
-    console.log("Received Shiprocket Webhook payload:", payload);
 
     const awb = payload.awb || payload.awb_code;
     const shiprocketOrderId = payload.order_id || payload.shiprocket_order_id;
@@ -15,25 +26,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "Missing awb or order_id in webhook payload." }, { status: 400 });
     }
 
-    // Try to find the order
-    let order: any = null;
-    const orders = getOrders();
-    order = orders.find((o: any) => 
-      (awb && o.shiprocketAwb === awb) || 
-      (shiprocketOrderId && (o.shiprocketOrderId === String(shiprocketOrderId) || o.orderNumber === String(shiprocketOrderId)))
-    );
-
-    // Fallback to MongoDB
-    if (!order) {
-      await dbConnect();
-      const query = awb 
-        ? { shiprocketAwb: awb } 
-        : { $or: [{ shiprocketOrderId: String(shiprocketOrderId) }, { orderNumber: String(shiprocketOrderId) }] };
-      const orderDoc = await OrderModel.findOne(query);
-      if (orderDoc) {
-        order = orderDoc.toObject();
-      }
-    }
+    await dbConnect();
+    const query = awb
+      ? { shiprocketAwb: String(awb) }
+      : { $or: [{ shiprocketOrderId: String(shiprocketOrderId) }, { orderNumber: String(shiprocketOrderId) }] };
+    const order: any = await OrderModel.findOne(query).lean();
 
     if (!order) {
       return NextResponse.json({ success: false, error: "Order not found for status sync." }, { status: 404 });
@@ -71,7 +68,7 @@ export async function POST(request: Request) {
       status: mappedStatus
     };
 
-    await updateOrderDetails(order.id, updates);
+    await updateOrder(order.id, updates);
 
     return NextResponse.json({
       success: true,
@@ -81,6 +78,6 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     console.error("Webhook processing error:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Webhook processing failed." }, { status: 500 });
   }
 }

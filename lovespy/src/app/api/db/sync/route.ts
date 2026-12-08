@@ -1,55 +1,47 @@
-import { NextResponse } from "next/server";
-import { dbConnect } from "@/lib/dbServer";
-import KeyValueStoreModel from "@/models/KeyValueStore";
+import { handle, ok, fail, readJson, assertSameOrigin } from "@/lib/server/http";
+import { getAdminSession, requireAdmin } from "@/lib/server/session";
+import { getPublicStore, getAdminStore, setStoreValue } from "@/lib/server/store";
+import { listAdminOrders, listAdminSurpriseOrders, listAdminCustomers } from "@/lib/server/orders";
+import { isWritableKey } from "@/lib/storeKeys";
 
-export async function GET() {
-  try {
-    const conn = await dbConnect();
-    if (!conn) {
-      return NextResponse.json({ 
-        success: false, 
-        error: "Database connection failed. Please ensure MONGODB_URI is correctly configured in Vercel settings and Atlas IP Access List (Whitelist) allows connections from 0.0.0.0/0." 
-      }, { status: 500 });
-    }
+export const dynamic = "force-dynamic";
 
-    const items = await KeyValueStoreModel.find({});
-    const dataMap: Record<string, any> = {};
-    items.forEach((item) => {
-      dataMap[item.key] = item.value;
-    });
-
-    return NextResponse.json({ success: true, data: dataMap });
-  } catch (error: any) {
-    console.error("Failed to fetch DB state from MongoDB:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+/**
+ * Site data for the browser.
+ * - Everyone: the public catalog and site content (no unapproved reviews, no cost prices).
+ * - Admins: also coupons, orders, surprise orders and customers.
+ */
+export const GET = handle(async () => {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return ok({ data: await getPublicStore(), admin: false });
   }
-}
+  const [store, orders, surpriseOrders, customers] = await Promise.all([
+    getAdminStore(),
+    listAdminOrders(),
+    listAdminSurpriseOrders(),
+    listAdminCustomers(),
+  ]);
+  return ok({
+    admin: true,
+    data: {
+      ...store,
+      lovespy_orders: orders,
+      lovespy_surprise_orders: surpriseOrders,
+      lovespy_customers: customers,
+    },
+  });
+});
 
-export async function POST(request: Request) {
-  try {
-    const { key, value } = await request.json();
+const MAX_VALUE_BYTES = 4_000_000; // Mongo documents are capped at 16MB; keep plenty of headroom.
 
-    if (!key) {
-      return NextResponse.json({ success: false, error: "Missing key." }, { status: 400 });
-    }
-
-    const conn = await dbConnect();
-    if (!conn) {
-      return NextResponse.json({ 
-        success: false, 
-        error: "Database connection failed. Please ensure MONGODB_URI is correctly configured in Vercel settings and Atlas IP Access List (Whitelist) allows connections from 0.0.0.0/0." 
-      }, { status: 500 });
-    }
-
-    await KeyValueStoreModel.findOneAndUpdate(
-      { key },
-      { value },
-      { upsert: true, new: true }
-    );
-
-    return NextResponse.json({ success: true, message: "Sync successful." });
-  } catch (error: any) {
-    console.error("Failed to sync key to MongoDB:", error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-  }
-}
+/** Save one piece of site content. Admins only. */
+export const POST = handle(async (request: Request) => {
+  assertSameOrigin(request);
+  await requireAdmin();
+  const { key, value } = await readJson(request, MAX_VALUE_BYTES);
+  if (typeof key !== "string" || !isWritableKey(key)) return fail("This data can't be saved here.");
+  if (value === undefined || value === null || typeof value !== "object") return fail("Invalid value.");
+  await setStoreValue(key, value);
+  return ok({ message: "Saved." });
+});

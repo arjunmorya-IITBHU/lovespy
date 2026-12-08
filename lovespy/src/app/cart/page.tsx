@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
@@ -21,13 +21,25 @@ export default function CartPage() {
     calculateSubtotal,
     calculateDetailedBreakdown,
   } = useCart();
-  const { user } = useAuth();
+  const { user, openLoginModal } = useAuth();
   
   const [couponCode, setCouponCode] = useState("");
   const [showContents, setShowContents] = useState<Record<string, boolean>>({});
 
+  // Delivery charges come from the store settings managed in the admin panel.
+  const [shipSettings, setShipSettings] = useState({ deliveryCharge: 150, freeShippingThreshold: 2999, freeShippingEnabled: true });
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => d.success && d.settings && setShipSettings(d.settings))
+      .catch(() => {});
+  }, []);
+
   const subtotal = calculateSubtotal();
-  const shipping = subtotal > 2999 ? 0 : (subtotal === 0 ? 0 : 150);
+  const shipping =
+    subtotal === 0 || (shipSettings.freeShippingEnabled && subtotal >= shipSettings.freeShippingThreshold)
+      ? 0
+      : shipSettings.deliveryCharge;
 
   let discount = 0;
   if (appliedCoupon) {
@@ -41,10 +53,10 @@ export default function CartPage() {
   const rewardsDiscount = 0;
   const finalTotal = Math.max(0, subtotal + shipping - discount - rewardsDiscount);
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
+  const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!couponCode.trim()) return;
-    const ok = applyCoupon(couponCode.trim().toUpperCase());
+    const ok = await applyCoupon(couponCode.trim().toUpperCase());
     if (ok) {
       alert("Coupon applied successfully!");
     } else {
@@ -54,7 +66,7 @@ export default function CartPage() {
 
   const handleCheckout = () => {
     if (!user) {
-      alert("Please sign in or link your profile to proceed to secure checkout.");
+      openLoginModal();
       return;
     }
     router.push("/checkout");

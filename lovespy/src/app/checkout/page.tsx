@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
-import { createOrder } from "@/lib/db";
+import { rememberOrder } from "@/lib/orderAccess";
 import {
   MapPin,
   Truck,
@@ -52,7 +52,10 @@ export default function CheckoutPage() {
   const [addresses, setAddresses] = useState<any[]>([]);
   const [selectedAddrId, setSelectedAddrId] = useState("");
   const [deliveryType, setDeliveryType] = useState("standard");
-  const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split("T")[0]);
+  const [deliveryDate, setDeliveryDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [deliverySlot, setDeliverySlot] = useState("Standard Delivery Slot");
   
   // Coupon input state
@@ -295,10 +298,10 @@ export default function CheckoutPage() {
     setEditingAddress(null);
   };
 
-  const handleApplyCouponCode = (e: React.FormEvent) => {
+  const handleApplyCouponCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!couponCode.trim()) return;
-    const success = applyCoupon(couponCode.trim().toUpperCase());
+    const success = await applyCoupon(couponCode.trim().toUpperCase());
     if (success) {
       alert("Promo code applied successfully!");
     } else {
@@ -307,158 +310,111 @@ export default function CheckoutPage() {
   };
 
   // Payment triggers
+  const [paying, setPaying] = useState(false);
   const handlePayment = async () => {
-    try {
-      const activeAddress = addresses.find((a) => a.id === selectedAddrId);
-      if (!activeAddress) {
-        alert("Please select or add a delivery address to continue.");
-        setStep(2);
-        return;
-      }
+    if (paying) return;
+    if (!user) {
+      openLoginModal();
+      return;
+    }
+    const activeAddress = addresses.find((a) => a.id === selectedAddrId);
+    if (!activeAddress) {
+      alert("Please select or add a delivery address to continue.");
+      setStep(2);
+      return;
+    }
 
-      // 1. Fetch Razorpay Order ID from server (with secure verification)
+    setPaying(true);
+    try {
+      // 1. The server re-prices the cart, saves a pending order and creates the Razorpay order.
       const res = await fetch("/api/orders/payment/initiate", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({
           cart,
-          appliedCoupon,
-          useRewardPoints,
-          userPoints: user?.points || 0,
+          couponCode: appliedCoupon?.code || "",
           deliveryType,
+          deliveryDate,
+          deliverySlot,
+          address: activeAddress,
+          email: user?.email || "",
         }),
       });
-
       const data = await res.json();
-      if (!data.success) {
-        alert(data.error || "Failed to initiate payment. Please try again.");
+      if (!res.ok || !data.success) {
+        alert(data.error || "Failed to start the payment. Please try again.");
+        return;
+      }
+      if (data.breakdown && data.breakdown.total !== finalTotal) {
+        const proceed = confirm(
+          `Your updated order total is ₹${data.breakdown.total} (prices or offers have changed). Continue to payment?`
+        );
+        if (!proceed) return;
+      }
+
+      // 2. After payment, the server verifies the Razorpay signature before confirming the order.
+      const handler = async (response: any) => {
+        try {
+          const verifyRes = await fetch("/api/orders/payment/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_signature: response.razorpay_signature,
+            }),
+          });
+          const verifyData = await verifyRes.json();
+          if (verifyRes.ok && verifyData.success && verifyData.order) {
+            rememberOrder(verifyData.order.id, verifyData.access_token);
+            clearCart();
+            router.push(`/checkout/success?id=${encodeURIComponent(verifyData.order.id)}&t=${encodeURIComponent(verifyData.access_token)}`);
+          } else {
+            alert(verifyData.error || "Payment verification failed. If money was deducted, it will be refunded automatically.");
+          }
+        } catch (err) {
+          console.error("Verification error:", err);
+          alert("We couldn't confirm your payment. Please check 'My Orders' in a minute or contact support.");
+        }
+      };
+
+      if (data.is_mock) {
+        // Development only — the server refuses test payments in production.
+        setSimulateData({ amount: data.amount / 100, orderId: data.order_id, handler });
+        setShowSimulateModal(true);
         return;
       }
 
-      // 2. Setup Razorpay options
-      const options = {
+      if (!(window as any).Razorpay) {
+        alert("The payment window is still loading. Please try again in a moment.");
+        return;
+      }
+      const rzp = new (window as any).Razorpay({
         key: data.key_id,
         amount: data.amount,
-        currency: "INR",
+        currency: data.currency || "INR",
         name: "Lovespy Gifting",
-        description: "Unified Cart Payment",
+        description: `Order ${data.order_number}`,
         order_id: data.order_id,
-        handler: async function (response: any) {
-          try {
-            const verifyRes = await fetch("/api/orders/payment/verify", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
-
-            const verifyData = await verifyRes.json();
-            if (verifyData.success) {
-              // 4. Create standard orders
-              const newOrder = createOrder({
-                user_id: user?.id || "user-1",
-                address_id: selectedAddrId,
-                delivery_name: activeAddress.name,
-                delivery_phone: activeAddress.phone,
-                delivery_line1: activeAddress.line1,
-                delivery_line2: activeAddress.line2,
-                delivery_city: activeAddress.city,
-                delivery_state: activeAddress.state,
-                delivery_pincode: activeAddress.pincode,
-                delivery_type: deliveryType,
-                delivery_date: new Date(deliveryDate),
-                delivery_slot: deliverySlot,
-                subtotal,
-                shipping_charge: shipping,
-                discount_amount: discount + rewardsDiscount,
-                total_amount: finalTotal,
-                coupon_code: appliedCoupon?.code || "",
-                points_redeemed: 0,
-                items: cart,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpayOrderId: response.razorpay_order_id,
-                razorpaySignature: response.razorpay_signature,
-              });
-
-              // Sync order stats to Customer Directory
-              if (user && user.id !== "usr-guest") {
-                try {
-                  const { getCustomers, setCustomers } = require("@/lib/db");
-                  const customers = getCustomers();
-                  const existingIdx = customers.findIndex((c: any) => c.id === user.id || (user.phone && c.phone === user.phone) || (user.email && c.email === user.email));
-                  
-                  const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-                  const nowStr = todayStr + " " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-
-                  if (existingIdx > -1) {
-                    customers[existingIdx].totalOrders = (customers[existingIdx].totalOrders || 0) + 1;
-                    customers[existingIdx].totalAmountSpent = (customers[existingIdx].totalAmountSpent || 0) + finalTotal;
-                    customers[existingIdx].lastLogin = nowStr;
-                  } else {
-                    customers.push({
-                      id: user.id || `usr-${Date.now()}`,
-                      name: user.name || "",
-                      phone: user.phone || "",
-                      email: user.email || "",
-                      registeredDate: todayStr,
-                      lastLogin: nowStr,
-                      totalOrders: 1,
-                      totalAmountSpent: finalTotal,
-                      status: "Active"
-                    });
-                  }
-                  setCustomers(customers);
-                } catch (err) {
-                  console.error("Failed to sync customer order stats:", err);
-                }
-              }
-
-              clearCart();
-              router.push(`/checkout/success?id=${newOrder.id}`);
-            } else {
-              alert(verifyData.error || "Payment signature verification failed.");
-            }
-          } catch (err) {
-            console.error("Verification error:", err);
-            alert("Verification failed. Please contact support.");
-          }
-        },
+        handler,
         prefill: {
           name: activeAddress.name,
           contact: activeAddress.phone,
           email: user?.email || "",
         },
-        theme: {
-          color: "#C1121F",
-        },
-        modal: {
-          ondismiss: function () {
-            alert("Payment checkout was closed.");
-          },
-        },
-      };
-
-      if (data.is_mock) {
-        setSimulateData({
-          amount: finalTotal,
-          orderId: data.order_id,
-          handler: options.handler
-        });
-        setShowSimulateModal(true);
-      } else {
-        const rzp = new (window as any).Razorpay(options);
-        rzp.open();
-      }
+        theme: { color: "#C1121F" },
+      });
+      rzp.on("payment.failed", (resp: any) => {
+        alert(resp?.error?.description || "Payment failed. Please try again.");
+      });
+      rzp.open();
     } catch (error) {
       console.error("Payment initiation failed:", error);
       alert("Payment initiation failed. Please check your connection.");
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -727,9 +683,10 @@ export default function CheckoutPage() {
                   </button>
                   <button
                     onClick={handlePayment}
-                    className="px-8 py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-full text-xs font-bold hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer border-0"
+                    disabled={paying}
+                    className="px-8 py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-full text-xs font-bold hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer border-0 disabled:opacity-60"
                   >
-                    Pay & Confirm Order (₹{finalTotal})
+                    {paying ? "Starting secure payment..." : `Pay & Confirm Order (₹${finalTotal})`}
                   </button>
                 </div>
               </div>

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
-import { getOrders, dbConnect } from "@/lib/dbServer";
-import OrderModel from "@/models/Order";
+import { getOrderById, updateOrder } from "@/lib/server/orders";
+import { getAdminSession } from "@/lib/server/session";
+import { escapeHtmlDeep } from "@/lib/server/escape";
 import { getShiprocketInvoice, isShiprocketSimulated } from "@/lib/shiprocket";
 
 export async function GET(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) return NextResponse.json({ success: false, error: "Admin login required." }, { status: 401 });
   try {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get("orderId");
@@ -12,21 +15,7 @@ export async function GET(request: Request) {
       return new Response("Missing orderId parameter.", { status: 400 });
     }
 
-    // Try to find the order
-    let order: any = null;
-    const orders = getOrders();
-    order = orders.find((o: any) => o.id === orderId || o.orderNumber === orderId);
-
-    // Fallback to MongoDB
-    if (!order) {
-      await dbConnect();
-      const isMongoId = orderId.match(/^[0-9a-fA-F]{24}$/);
-      const query = isMongoId ? { _id: orderId } : { orderNumber: orderId };
-      const orderDoc = await OrderModel.findOne(query);
-      if (orderDoc) {
-        order = orderDoc.toObject();
-      }
-    }
+    const order: any = escapeHtmlDeep(await getOrderById(orderId));
 
     if (!order) {
       return new Response("Order not found.", { status: 404 });
@@ -288,12 +277,12 @@ export async function GET(request: Request) {
               </div>
               <div class="total-row">
                 <span>Shipping Charge:</span>
-                <strong>₹${order.shippingCharge || 0}</strong>
+                <strong>₹${order.shippingCharge ?? order.shipping_charge ?? 0}</strong>
               </div>
-              ${order.discountAmount > 0 ? `
+              ${(order.discountAmount ?? order.discount_amount ?? 0) > 0 ? `
                 <div class="total-row" style="color: #ef4444;">
                   <span>Discounts Applied:</span>
-                  <strong>-₹${order.discountAmount}</strong>
+                  <strong>-₹${order.discountAmount ?? order.discount_amount}</strong>
                 </div>
               ` : ''}
               <div class="total-row grand-total">
@@ -315,10 +304,10 @@ export async function GET(request: Request) {
     `;
 
     return new Response(html, {
-      headers: { "Content-Type": "text/html" }
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
     });
   } catch (error: any) {
     console.error("Error generating invoice:", error);
-    return new Response(`Error generating invoice: ${error.message}`, { status: 500 });
+    return new Response("Error generating invoice.", { status: 500 });
   }
 }

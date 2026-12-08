@@ -12,6 +12,9 @@ export interface IUser extends Document {
   isActive: boolean;
   rewardPoints: number;
   role: "customer" | "admin";
+  lastLoginAt?: Date;
+  totalOrders: number;
+  totalAmountSpent: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +32,9 @@ const UserSchema: Schema = new Schema(
     isActive: { type: Boolean, default: true },
     rewardPoints: { type: Number, default: 0 },
     role: { type: String, default: "customer", enum: ["customer", "admin"] },
+    lastLoginAt: { type: Date },
+    totalOrders: { type: Number, default: 0 },
+    totalAmountSpent: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

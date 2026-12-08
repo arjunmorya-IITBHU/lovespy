@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { getShiprocketToken, isShiprocketSimulated } from "@/lib/shiprocket";
+import { getAdminSession } from "@/lib/server/session";
 
 export async function POST(request: Request) {
+  const admin = await getAdminSession();
+  if (!admin) return NextResponse.json({ success: false, error: "Admin login required." }, { status: 401 });
   try {
     const simulated = await isShiprocketSimulated();
     if (simulated) {

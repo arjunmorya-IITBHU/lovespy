@@ -1,142 +1,103 @@
-import { NextResponse } from "next/server";
-import { getProducts, getStoreSettings } from "@/lib/dbServer";
+import crypto from "crypto";
+import OrderModel from "@/models/Order";
+import { handle, ok, fail, readJson, getClientIp, assertSameOrigin, clampStr } from "@/lib/server/http";
+import { enforceRateLimit } from "@/lib/server/rateLimit";
+import { priceCart } from "@/lib/server/pricing";
+import { cleanAddress, createPendingOrder } from "@/lib/server/orders";
+import { getRazorpayConfig } from "@/lib/server/env";
+import { getCurrentUser } from "@/lib/server/users";
 
-const KEY_ID = process.env.RAZORPAY_KEY_ID || "";
-const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "";
+const DELIVERY_TYPES = ["standard", "express", "midnight"];
 
-function calculateServerSubtotal(cart: any[]) {
-  const products = getProducts();
-  return cart.reduce((acc, item) => {
-    if (item.type === "custom-hamper") {
-      const details = item.details;
-      let total = 0;
-      if (details?.box) {
-        total += details.box.basePrice;
-      }
-      if (details?.items) {
-        total += details.items.reduce((sum: number, it: any) => sum + it.price * it.qty, 0);
-      }
-      const pers = details?.personalization;
-      if (pers) {
-        const photoCount = (pers.photos || (pers.photoName ? [pers.photoName] : [])).length;
-        total += photoCount * 15;
-        if (pers.voiceQrAttached) total += 25;
-        
-        if (pers.decorations) {
-          if (pers.decorations["ad-1"]) total += 99; // Fairy Lights
-          if (pers.decorations["ad-2"]) total += 149; // Flowers
-          if (pers.decorations["ad-3"]) total += 49; // Ribbon
-          if (pers.decorations["ad-4"]) total += 29; // Stickers
-          if (pers.decorations["ad-5"]) total += 199; // Velvet
-        }
-      }
-      return acc + total * item.qty;
-    } else if (item.type === "custom-surprise-page") {
-      return acc + 299 * item.qty;
-    } else {
-      // Standard product - verify price against database
-      const product = products.find((p: any) => p.id === item.id);
-      const verifiedPrice = product ? product.price : item.price;
-      return acc + verifiedPrice * item.qty;
-    }
-  }, 0);
-}
+/**
+ * Start checkout: the server re-prices the cart from the database, saves a pending
+ * order, and creates the Razorpay order for exactly that amount.
+ */
+export const POST = handle(async (request: Request) => {
+  assertSameOrigin(request);
+  enforceRateLimit(`checkout:${getClientIp(request)}`, 20, 10 * 60 * 1000);
 
-export async function POST(request: Request) {
-  try {
-    const { cart, appliedCoupon, useRewardPoints, userPoints, deliveryType, isSurprisePage } = await request.json();
+  const body = await readJson(request, 300_000);
+  const address = cleanAddress(body.address);
+  if (!address) return fail("Please add a complete delivery address (10-digit phone and 6-digit pincode).");
 
-    let finalTotal = 0;
+  const deliveryType = DELIVERY_TYPES.includes(body.deliveryType) ? body.deliveryType : "standard";
+  const deliveryDate = /^\d{4}-\d{2}-\d{2}$/.test(body.deliveryDate || "") ? body.deliveryDate : new Date().toISOString().split("T")[0];
+  // Allow one day of slack for customers in different time zones.
+  const earliest = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+  if (deliveryDate < earliest) return fail("Please choose a delivery date from today onwards.");
 
-    if (isSurprisePage) {
-      finalTotal = 299;
-    } else {
-      if (!cart || !Array.isArray(cart)) {
-        return NextResponse.json({ success: false, error: "Invalid cart data." }, { status: 400 });
-      }
-
-      const settings = await getStoreSettings();
-      const subtotal = calculateServerSubtotal(cart);
-
-      let shipping = 150;
-      if (settings) {
-        if (settings.freeShippingEnabled && subtotal >= settings.freeShippingThreshold) {
-          shipping = 0;
-        } else {
-          shipping = settings.deliveryCharge;
-        }
-      } else {
-        shipping = subtotal > 2999 ? 0 : 150;
-      }
-
-      let discount = 0;
-      if (appliedCoupon) {
-        if (appliedCoupon.code === "LOVESPY10" && subtotal >= 1999) {
-          discount = Math.round(subtotal * 0.1);
-        } else if (appliedCoupon.code === "FREEGP" && subtotal >= 1499) {
-          discount = 150;
-        }
-      }
-
-      const rewardsDiscount = 0;
-
-      finalTotal = Math.max(0, subtotal + shipping - discount - rewardsDiscount);
-    }
-
-    // Dynamic sandbox fallback check
-    let isMock =
-      !KEY_ID ||
-      !KEY_SECRET ||
-      KEY_ID.includes("yourKeyId") ||
-      KEY_SECRET.includes("yourRazorpayKeySecret") ||
-      KEY_ID.includes("LovespyKeyID") ||
-      KEY_ID === "rzp_test_LovespyKeyID" ||
-      KEY_ID === "rzp_test_yourKeyId";
-    let orderId = "";
-
-    if (isMock) {
-      orderId = `order_mock_${Math.random().toString(36).substring(2, 15)}`;
-      console.log(`[Razorpay Sandbox] Generated mock order ID: ${orderId} for amount: ₹${finalTotal}`);
-    } else {
-      try {
-        const auth = Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
-        const response = await fetch("https://api.razorpay.com/v1/orders", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Basic ${auth}`,
-          },
-          body: JSON.stringify({
-            amount: finalTotal * 100, // paise
-            currency: "INR",
-            receipt: `receipt_ls_${Date.now()}`,
-          }),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          console.error("Razorpay Order API failure response:", errText);
-          throw new Error(`Razorpay API returned status: ${response.status}`);
-        }
-
-        const data = await response.json();
-        orderId = data.id;
-      } catch (error) {
-        console.warn("Failed to contact Razorpay. Falling back to sandbox order simulation.", error);
-        orderId = `order_mock_${Math.random().toString(36).substring(2, 15)}`;
-        isMock = true;
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      order_id: orderId,
-      amount: finalTotal * 100, // in paise
-      key_id: KEY_ID || "rzp_test_yourKeyId", // send to client so they can open Checkout SDK
-      is_mock: isMock,
-    });
-  } catch (error: any) {
-    console.error("Initiate Payment error:", error);
-    return NextResponse.json({ success: false, error: error.message || "Failed to initiate payment." }, { status: 500 });
+  const priced = await priceCart(body.cart, { couponCode: body.couponCode, deliveryType });
+  if (body.couponCode && !priced.coupon) {
+    return fail("This coupon code is invalid or your order doesn't meet its minimum amount.");
   }
-}
+
+  const rz = getRazorpayConfig();
+  if (!rz.configured && !rz.mockAllowed) {
+    return fail("Online payments are not set up yet. Please try again later.", 503);
+  }
+
+  const user = await getCurrentUser().catch(() => null);
+  const email = clampStr(body.email, 200).toLowerCase() || user?.email || "";
+
+  const order = await createPendingOrder({
+    priced,
+    address,
+    userId: user ? String(user._id) : "",
+    email,
+    deliveryType,
+    deliveryDate,
+    deliverySlot: clampStr(body.deliverySlot, 80) || "Standard Delivery Slot",
+    paymentMode: rz.configured ? "razorpay" : "test",
+  });
+
+  let razorpayOrderId: string;
+  if (rz.configured) {
+    let res: Response | null = null;
+    try {
+      res = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Basic ${Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString("base64")}`,
+        },
+        body: JSON.stringify({
+          amount: priced.total * 100,
+          currency: "INR",
+          receipt: order.orderNumber,
+          notes: { lovespy_order_id: order.id },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      console.error("[razorpay] Could not reach Razorpay:", (e as Error).message);
+    }
+    if (!res || !res.ok) {
+      if (res) console.error("[razorpay] Order create failed:", res.status, await res.text().catch(() => ""));
+      await OrderModel.updateOne({ id: order.id }, { $set: { paymentStatus: "failed", status: "cancelled" } });
+      return fail("We couldn't start the payment. Please try again in a minute.", 502);
+    }
+    razorpayOrderId = (await res.json()).id;
+  } else {
+    // Development only (no Razorpay keys): a test payment the checkout page can simulate.
+    razorpayOrderId = `order_test_${crypto.randomBytes(8).toString("hex")}`;
+  }
+
+  await OrderModel.updateOne({ id: order.id }, { $set: { razorpayOrderId } });
+
+  return ok({
+    order_id: razorpayOrderId,
+    amount: priced.total * 100,
+    currency: "INR",
+    key_id: rz.configured ? rz.keyId : "",
+    is_mock: !rz.configured,
+    lovespy_order_id: order.id,
+    order_number: order.orderNumber,
+    breakdown: {
+      subtotal: priced.subtotal,
+      shipping: priced.shipping,
+      discount: priced.discount,
+      total: priced.total,
+    },
+  });
+});

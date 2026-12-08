@@ -1,108 +1,99 @@
-# Lovespy - Personalized Gifting Platform
+# Lovespy — Personalized Gifting Platform
 
-Lovespy is a modern, premium e-commerce platform designed for Gen-Z. It allows users to browse curated gifts, purchase ready-made hampers, and build fully customized hampers with emotional personalization elements (e.g., handwritten letters, Polaroid photos, and voice QR codes).
-
----
-
-## 🛠️ Tech Stack
-
-- **Frontend**: Next.js 15+ (App Router), React 19, TypeScript, Tailwind CSS, Framer Motion
-- **Database Layer**: PostgreSQL (development seeds provided in `src/lib/db.ts`)
-- **Authentication**: OTP Phone Sign-In & Google OAuth (JWT-secured)
-- **Payment Gateways**: Razorpay (Domestic) & PayPal (International)
-- **Media Hosting**: AWS S3 Bucket (for uploading Polaroid prints and voice messages)
+Lovespy is a premium gifting store for Gen-Z: curated gifts, ready-made hampers, a **Build Your Own Hamper** flow, and custom surprise pages. Customers can add letters, photos and voice notes.
 
 ---
 
-## 🚀 Getting Started
+## Tech stack
 
-### Prerequisites
+- **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Framer Motion
+- **Database**: MongoDB (Mongoose). Uploaded photos, audio and video are stored in MongoDB GridFS.
+- **Login**: customers sign in with a mobile number and a one-time code (Twilio SMS); admins use a username and password
+- **Payments**: Razorpay (signature verified on the server, plus a webhook)
+- **Shipping**: Shiprocket
 
-- Node.js v18.0.0 or higher
-- npm, yarn, or pnpm package manager
+---
 
-### Installation
+## Run it locally
 
-1. Navigate to the project folder:
-   ```bash
-   cd lovespy
-   ```
+Requirements: Node.js 18.18+ and a MongoDB database (a free MongoDB Atlas cluster works).
 
-2. Install all dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Set up your environment variables:
-   - Copy `.env.example` to `.env.local`
-     ```bash
-     cp .env.example .env.local
-     ```
-   - Open `.env.local` and configure your credentials (e.g., Database URLs, JWT secrets, S3 bucket keys, Razorpay keys).
-
-### Running Locally
-
-To run the development server:
 ```bash
+npm install
+cp .env.example .env.local      # then fill in the values (see below)
+npm run generate-secret         # paste the output into JWT_SECRET
+npm run hash-password -- "your-long-admin-password"   # paste into ADMIN_PASSWORD_HASH
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser to view the application.
+Open http://localhost:3000. The admin panel is at http://localhost:3000/admin.
+
+In development, without Twilio or Razorpay keys:
+- login codes are printed in the terminal where `npm run dev` is running
+- checkout shows a **payment simulator** instead of Razorpay
+
+In production both are switched off. Real SMS and real Razorpay keys are required there.
 
 ---
 
-## 🏗️ Folder Structure
+## Environment variables
+
+See `.env.example` for the full list with comments. Required for production:
+
+| Variable | What it is |
+|---|---|
+| `MONGODB_URI` | MongoDB connection string |
+| `JWT_SECRET` | random string, at least 32 characters (`npm run generate-secret`) |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | admin login (`npm run hash-password -- "..."`) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay API keys |
+| `RAZORPAY_WEBHOOK_SECRET` | from Razorpay → Webhooks |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | SMS for login codes |
+
+Optional: `SMTP_*` (email codes) and `SHIPROCKET_WEBHOOK_TOKEN`.
+
+> In a `.env.local` file, write each `$` in the password hash as `\$` (the script prints it that way). In the Vercel dashboard, paste the hash without the backslashes.
+
+---
+
+## Going live checklist
+
+1. **Rotate old secrets.** Earlier versions of this repo contained an admin password, a phone number and a MongoDB username. Change the MongoDB user's password, and change any account that used the same password.
+2. Create a MongoDB Atlas database user with a strong password, and set `MONGODB_URI`.
+3. Set `JWT_SECRET`, `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH`.
+4. Add your Razorpay **live** keys. In Razorpay → Settings → Webhooks, add `https://<your-domain>/api/orders/payment/webhook` with the events `payment.captured`, `order.paid` and `payment.failed`, and copy its secret to `RAZORPAY_WEBHOOK_SECRET`.
+5. Add Twilio credentials so customers can log in. Indian SMS also needs DLT registration with your telecom provider.
+6. (Optional) Shiprocket: enter your email and password in Admin → Settings. For live status updates, add the webhook `https://<your-domain>/api/shiprocket/webhook` with token `SHIPROCKET_WEBHOOK_TOKEN`.
+7. Deploy (for example to Vercel), log in at `/admin`, and check your products, prices, coupons and delivery charges.
+
+---
+
+## How data and security work
+
+- **Catalog and site content** (products, banners, themes) are stored in MongoDB. Every visitor can read them; only a logged-in admin can change them.
+- **Orders, customers, coupons and settings** never reach a visitor's browser. Admins get them through admin-only APIs, and changes are limited to safe fields such as order status and tracking. Prices and payment data can't be edited.
+- **Prices are calculated on the server.** The server re-prices the cart from the database and creates the Razorpay order for that exact amount. An order is confirmed only after the Razorpay signature checks out (or the signed webhook arrives).
+- **Login sessions** use signed, HttpOnly cookies. No tokens are kept in localStorage.
+- **Login codes** are hashed, expire after 5 minutes, allow 5 attempts, and are rate limited.
+- **Admin login** checks a bcrypt-hashed password and is limited to 5 attempts per 15 minutes.
+- **Uploads**: files are checked by their actual content (images, audio and short videos only, max 4 MB) and served with safe headers.
+- **Security headers**: Content-Security-Policy, HSTS, X-Frame-Options and nosniff (see `next.config.mjs`).
+- Guests can look up an order by its number on the Track Order page. They see only its status, not the address or phone number.
+
+---
+
+## Folder structure
 
 ```
-lovespy/
-├── package.json           # Dependencies and build scripts
-├── tsconfig.json          # TypeScript compiler parameters
-├── tailwind.config.ts     # Brand styling palette and keyframe animations
-├── .env.example           # Configuration credential placeholders
-└── src/
-    ├── app/               # Next.js App Router Page layouts
-    │   ├── page.tsx       # Home Page (Hero, Curated Occasions, Testimonials)
-    │   ├── shop/          # Gifting catalog (advanced sorting & price filters)
-    │   │   ├── page.tsx
-    │   │   └── [slug]/    # Dynamic details page (zooms, specifications, custom reviews)
-    │   ├── hamper-builder/# 4-Step Interactive custom chest compiler (Flagship)
-    │   ├── cart/          # Cart management, coupon discount, reward redemptions
-    │   ├── checkout/      # Multi-step checkout & payment simulators
-    │   ├── tracking/      # Visual logistics tracking status timeline
-    │   ├── dashboard/     # User profile, wishlists, address books
-    │   ├── admin/         # Analytics charts, product CRUD & order management
-    │   └── api/           # Backend App Router Route Handlers (OTP, verification, Orders)
-    ├── components/        # Reusable global layout elements
-    │   ├── Navbar.tsx
-    │   ├── Footer.tsx
-    │   └── AvatarWidget.tsx # Animated Emotional mascot wiggling based on cart totals
-    ├── context/           # React hooks for global states (Cart state, Auth states)
-    ├── lib/               # Database connectors & utilities
-    │   └── db.ts          # Seed data lists & mock database
-    └── styles/
-        └── globals.css    # Custom scrollbar, glassmorphic layout utility classes
+src/
+├── app/                 # Pages (App Router) and API routes in app/api
+├── components/          # Navbar, Footer, LoginModal, AvatarWidget, DbSyncProvider
+├── context/             # AuthContext (login session), CartContext
+├── lib/
+│   ├── db.ts            # Browser data layer + seed catalog
+│   ├── dbServer.ts      # MongoDB connection + store settings
+│   ├── server/          # Server-only: sessions, pricing, orders, rate limits, OTP
+│   ├── storeKeys.ts     # Which data is public vs admin-only
+│   ├── upload.ts        # Browser upload helper
+│   └── shiprocket.ts    # Shiprocket API helpers
+└── models/              # Mongoose models
 ```
-
----
-
-## 💳 Payment Gateway Integration (Razorpay)
-
-To activate Razorpay in checkout:
-1. Ensure your `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are declared in your `.env.local` file.
-2. Include the official Razorpay checkout script in `src/app/layout.tsx`:
-   ```html
-   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-   ```
-3. Initialize a transaction request inside `/api/orders` to get an order ID, and bind it to the Razorpay Checkout form on the client side.
-
----
-
-## 🔒 Security Audit & Production Release
-
-1. **Environment Variables**: Never commit `.env.local` to public repositories. Set up secrets in your Vercel/Railway dashboard.
-2. **CORS Headers**: Set up Next.js configuration to only allow requests from secure origins.
-3. **Build Target**: Compile the optimized bundle:
-   ```bash
-   npm run build
-   ```
-4. **Deploy**: Deploy the frontend folder directly to **Vercel** with one click. Deploy databases to **Supabase** or **Railway**.

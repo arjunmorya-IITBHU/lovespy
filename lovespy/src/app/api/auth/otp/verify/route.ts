@@ -1,125 +1,68 @@
-import { NextResponse } from "next/server";
 import { dbConnect } from "@/lib/dbServer";
 import OtpModel from "@/models/Otp";
 import UserModel from "@/models/User";
-import jwt from "jsonwebtoken";
+import { handle, ok, fail, readJson, getClientIp, assertSameOrigin, clampStr } from "@/lib/server/http";
+import { enforceRateLimit } from "@/lib/server/rateLimit";
+import { hashOtp, safeEqual } from "@/lib/server/otp";
+import { setCustomerSession } from "@/lib/server/session";
+import { publicUser } from "@/lib/server/users";
 
-const JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "fallback-secret-key-for-jwt-tokens-development";
+const MAX_ATTEMPTS = 5;
 
-export async function POST(request: Request) {
-  try {
-    await dbConnect();
-    const { phone, email, otp, name, registerPhone } = await request.json();
+export const POST = handle(async (request: Request) => {
+  assertSameOrigin(request);
+  enforceRateLimit(`otp-verify-ip:${getClientIp(request)}`, 30, 15 * 60 * 1000);
 
-    const identifier = phone ? phone.trim() : email ? email.trim().toLowerCase() : null;
+  const body = await readJson(request, 2_000);
+  const phone = clampStr(body.phone, 15).replace(/\D/g, "");
+  const email = clampStr(body.email, 200).toLowerCase();
+  const otp = clampStr(body.otp, 10).replace(/\D/g, "");
+  const name = clampStr(body.name, 80);
+  const identifier = phone || email;
 
-    if (!identifier || !otp) {
-      return NextResponse.json(
-        { success: false, error: "Missing required verification details." },
-        { status: 400 }
-      );
-    }
+  if (!identifier || otp.length !== 6) return fail("Please enter the 6-digit code.");
 
-    // Retrieve active OTP record
-    const otpRecord = await OtpModel.findOne({ identifier });
-
-    if (!otpRecord) {
-      return NextResponse.json(
-        { success: false, error: "OTP has expired or was not requested. Please try again." },
-        { status: 401 }
-      );
-    }
-
-    // Check if OTP is expired
-    if (new Date() > otpRecord.expiresAt) {
-      await OtpModel.deleteOne({ _id: otpRecord._id });
-      return NextResponse.json(
-        { success: false, error: "OTP code has expired. Please request a new one." },
-        { status: 401 }
-      );
-    }
-
-    // Track and enforce attempt limit (max 5 attempts)
-    otpRecord.attempts += 1;
-    await otpRecord.save();
-
-    if (otpRecord.attempts > 5) {
-      await OtpModel.deleteOne({ _id: otpRecord._id });
-      return NextResponse.json(
-        { success: false, error: "Maximum attempts exceeded. Please request a new OTP." },
-        { status: 401 }
-      );
-    }
-
-    // Verify OTP code
-    if (otpRecord.code !== otp.trim()) {
-      const remaining = 5 - otpRecord.attempts;
-      return NextResponse.json(
-        { 
-          success: false, 
-          error: `Incorrect verification code. ${remaining} attempt(s) remaining.` 
-        },
-        { status: 401 }
-      );
-    }
-
-    // OTP verified successfully, clean up record
-    await OtpModel.deleteOne({ _id: otpRecord._id });
-
-    // Look up existing user
-    let user = null;
-    if (phone) {
-      user = await UserModel.findOne({ phone });
-    } else if (email) {
-      user = await UserModel.findOne({ email });
-    }
-
-    // If user does not exist, create user record (Register)
-    if (!user) {
-      // Register new user with blank profile fields
-      user = await UserModel.create({
-        name: "",
-        phone: phone ? phone.trim() : undefined,
-        email: email ? email.trim().toLowerCase() : undefined,
-        authProvider: email ? "email" : "otp",
-        isVerified: true,
-        isActive: true,
-        rewardPoints: 100, // Welcome gift points
-        role: "customer"
-      });
-    }
-
-    // Sign JWT token
-    const token = jwt.sign(
-      {
-        id: user._id.toString(),
-        phone: user.phone,
-        email: user.email,
-        role: user.role,
-        name: user.name
-      },
-      JWT_ACCESS_SECRET,
-      { expiresIn: "7d" }
-    );
-
-    return NextResponse.json({
-      success: true,
-      message: "Authentication successful.",
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        phone: user.phone,
-        email: user.email || "",
-        points: user.rewardPoints || 0,
-        role: user.role
-      },
-      token
-    });
-  } catch (error: any) {
-    console.error("OTP verify handler error:", error);
-    return NextResponse.json(
-      { success: false, error: "Internal server error." },
-      { status: 500 }
-    );
+  await dbConnect();
+  const record = await OtpModel.findOne({ identifier });
+  if (!record || record.expiresAt.getTime() < Date.now()) {
+    if (record) await OtpModel.deleteOne({ _id: record._id });
+    return fail("This code has expired. Please request a new one.", 401);
   }
-}
+
+  record.attempts += 1;
+  if (record.attempts > MAX_ATTEMPTS) {
+    await OtpModel.deleteOne({ _id: record._id });
+    return fail("Too many wrong attempts. Please request a new code.", 401);
+  }
+  await record.save();
+
+  if (!safeEqual(record.code, hashOtp(identifier, otp))) {
+    const left = MAX_ATTEMPTS - record.attempts;
+    return fail(left > 0 ? `Incorrect code. ${left} attempt(s) left.` : "Incorrect code. Please request a new one.", 401);
+  }
+  await OtpModel.deleteOne({ _id: record._id });
+
+  const query = phone ? { phone } : { email };
+  let user = await UserModel.findOne(query);
+  if (!user) {
+    user = await UserModel.create({
+      name,
+      ...query,
+      authProvider: phone ? "otp" : "email",
+      isVerified: true,
+      isActive: true,
+      rewardPoints: 0,
+      role: "customer",
+      lastLoginAt: new Date(),
+    });
+  } else {
+    if (user.isActive === false) return fail("This account has been deactivated. Please contact support.", 403);
+    if (!user.name && name) user.name = name;
+    user.isVerified = true;
+    user.lastLoginAt = new Date();
+    await user.save();
+  }
+
+  await setCustomerSession(String(user._id));
+  return ok({ message: "Logged in successfully.", user: publicUser(user) });
+});

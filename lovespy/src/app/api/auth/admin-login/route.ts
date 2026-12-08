@@ -1,115 +1,43 @@
-import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { handle, ok, fail, readJson, getClientIp, assertSameOrigin, clampStr } from "@/lib/server/http";
+import { enforceRateLimit } from "@/lib/server/rateLimit";
+import { getAdminConfig } from "@/lib/server/env";
+import { setAdminSession, clearAdminSession } from "@/lib/server/session";
+import { safeEqual } from "@/lib/server/otp";
 
-const JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || "fallback-secret-key-for-jwt-tokens-development";
+// A real bcrypt hash used when no admin is configured, so response timing
+// doesn't reveal whether the username exists.
+const DUMMY_HASH = "$2a$12$H.XU0i.32qsXVrQrYNIaBujYaA9EcYNmHeKxdwS/o.qK32eACMrfi";
 
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { username, password, name, phone } = body;
+export const POST = handle(async (request: Request) => {
+  assertSameOrigin(request);
+  const ip = getClientIp(request);
+  enforceRateLimit(`admin-login:${ip}`, 5, 15 * 60 * 1000, "Too many login attempts. Please wait 15 minutes.");
 
-    // Check profile-based admin credentials
-    if (name === "Arjun Morya" && phone === "9950669088") {
-      const token = jwt.sign(
-        {
-          id: "usr-admin-arjun",
-          name: "Arjun Morya",
-          email: "arjun@lovespy.in",
-          phone: "9950669088",
-          role: "admin"
-        },
-        JWT_ACCESS_SECRET,
-        { expiresIn: "7d" }
-      );
+  const body = await readJson(request, 2_000);
+  const username = clampStr(body.username, 100);
+  const password = typeof body.password === "string" ? body.password.slice(0, 200) : "";
+  if (!username || !password) return fail("Please enter your admin username and password.");
 
-      const cookieStore = await cookies();
-      cookieStore.set("lovespy_admin_token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60, // 7 days
-        path: "/"
-      });
-
-      return NextResponse.json({
-        success: true,
-        message: "Admin login successful.",
-        user: {
-          id: "usr-admin-arjun",
-          name: "Arjun Morya",
-          email: "arjun@lovespy.in",
-          phone: "9950669088",
-          points: 9999,
-          role: "admin"
-        },
-        token
-      });
-    }
-
-    if (!username || !password) {
-      return NextResponse.json(
-        { success: false, error: "Missing login credentials." },
-        { status: 400 }
-      );
-    }
-
-    // Verify master operator credentials
-    if (username.toUpperCase() === "LOVESPYAKM" && password === "@aA718718718") {
-      // Sign JWT token as admin
-      const token = jwt.sign(
-        {
-          id: "usr-admin-master",
-          name: "Operator Master",
-          email: "admin@lovespy.in",
-          phone: "9988776655",
-          role: "admin"
-        },
-        JWT_ACCESS_SECRET,
-        { expiresIn: "7d" }
-      );
-
-      // Set secure HTTP-only cookie
-      const cookieStore = await cookies();
-      cookieStore.set("lovespy_admin_token", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60, // 7 days
-        path: "/"
-      });
-
-      return NextResponse.json({
-        success: true,
-        message: "Admin login successful.",
-        user: {
-          id: "usr-admin-master",
-          name: "Operator Master",
-          email: "admin@lovespy.in",
-          phone: "9988776655",
-          points: 9999,
-          role: "admin"
-        },
-        token
-      });
-    }
-
-    return NextResponse.json(
-      { success: false, error: "Incorrect master operator credentials. Access denied." },
-      { status: 401 }
-    );
-  } catch (error: any) {
-    console.error("Admin login handler error:", error);
-    return NextResponse.json(
-      { success: false, error: "Internal server error." },
-      { status: 500 }
-    );
+  const admin = getAdminConfig();
+  if (!admin.username || !admin.passwordHash) {
+    await bcrypt.compare(password, DUMMY_HASH);
+    return fail("Admin login is not set up yet. Add ADMIN_USERNAME and ADMIN_PASSWORD_HASH to the server environment.", 503);
   }
-}
 
-export async function DELETE() {
-  // Logout/clear admin cookie
-  const cookieStore = await cookies();
-  cookieStore.delete("lovespy_admin_token");
-  return NextResponse.json({ success: true, message: "Logged out successfully." });
-}
+  const userOk = safeEqual(username.toLowerCase(), admin.username.toLowerCase());
+  const passOk = await bcrypt.compare(password, admin.passwordHash);
+  if (!userOk || !passOk) {
+    console.warn(`[admin] Failed login from ${ip}`);
+    return fail("Incorrect username or password.", 401);
+  }
+
+  await setAdminSession(admin.username);
+  return ok({ message: "Welcome back!", adminName: admin.username });
+});
+
+export const DELETE = handle(async (request: Request) => {
+  assertSameOrigin(request);
+  await clearAdminSession();
+  return ok({ message: "Logged out." });
+});

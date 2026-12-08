@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getProducts, Product, getEffectiveStock, getReviews, setReviews, ProductReview } from "@/lib/db";
+import { getProducts, Product, getEffectiveStock, getReviews, submitReview, ProductReview } from "@/lib/db";
+import { uploadFile, uploadFiles } from "@/lib/upload";
 import { useCart } from "@/context/CartContext";
 import { Star, Check, ShoppingCart, Heart, CheckCircle, Info, ArrowLeft, Award, MessageSquare } from "lucide-react";
 
@@ -50,11 +51,11 @@ export default function ProductDetail() {
   const customizationCost = (!product.is_hamper_item ? (photos.length * photoPrice) + (voiceQrAttached ? voiceQrPrice : 0) : 0);
   const finalPrice = product.price + customizationCost;
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const filesArr = Array.from(e.target.files);
-      const newPhotos = filesArr.map(f => URL.createObjectURL(f) || f.name);
-      setPhotos([...photos, ...newPhotos]);
+      const urls = await uploadFiles(e.target.files);
+      setPhotos((prev) => [...prev, ...urls].slice(0, 10));
+      e.target.value = "";
     }
   };
 
@@ -75,6 +76,7 @@ export default function ProductDetail() {
         personalLetter,
         photos,
         voiceQrAttached,
+        voiceRecordingUrl,
         customizationCost
       } : undefined
     });
@@ -98,32 +100,28 @@ export default function ProductDetail() {
         personalLetter,
         photos,
         voiceQrAttached,
+        voiceRecordingUrl,
         customizationCost
       } : undefined
     });
     router.push("/cart");
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewComment.trim()) return;
 
-    const newRev: ProductReview = {
-      id: "rev-" + Date.now(),
+    const res = await submitReview({
       productId: product.id,
-      userName: "Ananya Sharma",
       title: reviewTitle || "Review Slogan",
       rating: Number(reviewRating),
       comment: reviewComment,
-      date: new Date().toISOString().split("T")[0],
-      status: "pending",
-      photos: reviewPhotos,
-      userImage: ""
-    };
-
-    const updated = [newRev, ...reviewsList];
-    setReviewsList(updated);
-    setReviews(updated);
+      photos: reviewPhotos.filter((p) => p.startsWith("/api/uploads/") || p.startsWith("https://")),
+    });
+    if (!res.success) {
+      alert(res.error || "Could not submit your review.");
+      return;
+    }
     setReviewComment("");
     setReviewTitle("");
     setReviewPhotos([]);
@@ -295,8 +293,9 @@ export default function ProductDetail() {
                         type="file"
                         accept="audio/*"
                         onChange={(e) => {
-                          if (e.target.files?.[0]) {
-                            setVoiceRecordingUrl(URL.createObjectURL(e.target.files[0]));
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            uploadFile(f).then(setVoiceRecordingUrl).catch((err) => alert(err.message));
                           }
                         }}
                         className="w-full text-[10px] text-brand-gray file:mr-2 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-[9px] file:font-semibold file:bg-slate-100 file:text-slate-700 file:cursor-pointer"

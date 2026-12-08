@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Music, Image as ImageIcon, Heart, Gift, Play, Pause, ChevronRight, Check, User as UserIcon, Paperclip, Paintbrush, MailOpen, X, Mic, Eye, PlayCircle, ShieldCheck, Star } from "lucide-react";
 import Logo from "@/components/Logo";
 import { getShowcaseMedia, ShowcaseMedia } from "@/lib/db";
+import { uploadFile, uploadFiles } from "@/lib/upload";
 
 export default function CustomSurprisePage() {
   const router = useRouter();
@@ -37,6 +38,11 @@ export default function CustomSurprisePage() {
   const [videos, setVideos] = useState<string[]>([]);
   const [audioFile, setAudioFile] = useState("");
   const [voiceRecording, setVoiceRecording] = useState("");
+  const [audioFileName, setAudioFileName] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordedBlobRef = useRef<Blob | null>(null);
 
   const [theme, setTheme] = useState("shinchan");
   const [customThemeIdea, setCustomThemeIdea] = useState("");
@@ -59,69 +65,115 @@ export default function CustomSurprisePage() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const timerRef = useRef<any>(null);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        if (evt.target?.result) {
-          setPhotos((prev) => [...prev, evt.target!.result as string]);
-        }
-      };
-      reader.readAsDataURL(file);
-    }
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    const urls = await uploadFiles(files);
+    setUploading(false);
+    e.target.value = "";
+    setPhotos((prev) => [...prev, ...urls].slice(0, 20));
   };
 
-  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
-    const names: string[] = [];
-    for (let i = 0; i < files.length; i++) {
-      names.push(files[i].name);
-    }
-    setVideos((prev) => [...prev, ...names]);
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    const urls = await uploadFiles(files);
+    setUploading(false);
+    e.target.value = "";
+    setVideos((prev) => [...prev, ...urls].slice(0, 5));
   };
 
-  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setAudioFile(file.name);
+    if (!file) return;
+    try {
+      setUploading(true);
+      const url = await uploadFile(file);
+      setAudioFile(url);
+      setAudioFileName(file.name);
       setVoiceRecording("");
+    } catch (err: any) {
+      alert(err?.message || "Upload failed.");
+    } finally {
+      setUploading(false);
     }
   };
 
-  const startRecording = () => {
-    setIsRecording(true);
-    setRecordingSeconds(0);
-    timerRef.current = setInterval(() => {
-      setRecordingSeconds((prev) => prev + 1);
-    }, 1000);
+  // Real microphone recording (MediaRecorder); the clip is uploaded when saved.
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recordedChunksRef.current = [];
+      recordedBlobRef.current = null;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        recordedBlobRef.current = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.start();
+      recorderRef.current = recorder;
+      setIsRecording(true);
+      setRecordingSeconds(0);
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((prev) => {
+          if (prev + 1 >= 120) stopRecording();
+          return prev + 1;
+        });
+      }, 1000);
+    } catch {
+      alert("We couldn't access your microphone. Please allow microphone access, or upload an audio file instead.");
+    }
   };
 
   const stopRecording = () => {
     if (timerRef.current) {
       clearInterval(timerRef.current);
     }
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
     setIsRecording(false);
   };
 
-  const saveRecording = () => {
-    setVoiceRecording(`Recorded_Voice_Note_${recordingSeconds}s.wav`);
-    setAudioFile("");
-    setShowRecorder(false);
+  const saveRecording = async () => {
+    if (isRecording) stopRecording();
+    // Give the recorder a moment to finish writing the clip.
+    await new Promise((r) => setTimeout(r, 300));
+    const blob = recordedBlobRef.current;
+    if (!blob || blob.size === 0) {
+      alert("Please record a voice note first.");
+      return;
+    }
+    try {
+      setUploading(true);
+      const ext = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm";
+      const url = await uploadFile(new File([blob], `voice-note.${ext}`, { type: blob.type }));
+      setVoiceRecording(url);
+      setAudioFile("");
+      setAudioFileName("");
+      setShowRecorder(false);
+    } catch (err: any) {
+      alert(err?.message || "Upload failed.");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const closeRecorder = () => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-    }
-    setIsRecording(false);
+    stopRecording();
     setShowRecorder(false);
   };
 
   const handleAddToCart = () => {
+    if (uploading) {
+      alert("Please wait for your files to finish uploading.");
+      return;
+    }
     if (!senderName || !receiverName || !mobileNumber || !whatsappNumber || !email) {
       alert("Please fill in all required fields marked with * (Sender/Receiver details, contact numbers & email).");
       return;
@@ -304,7 +356,7 @@ export default function CustomSurprisePage() {
                   ) : (
                     videos.map((v, idx) => (
                       <div key={idx} className="flex items-center justify-between bg-white px-3 py-1.5 border border-brand-pink/5 rounded-xl text-[9px]">
-                        <span className="truncate font-semibold text-slate-700 flex items-center gap-1"><Play className="w-3 h-3 text-brand-pink" /> {v}</span>
+                        <span className="truncate font-semibold text-slate-700 flex items-center gap-1"><Play className="w-3 h-3 text-brand-pink" /> {v.startsWith("/api/uploads/") ? `Video ${idx + 1}` : v}</span>
                         <button onClick={() => setVideos(videos.filter((_, i) => i !== idx))} className="text-red-500 font-extrabold hover:underline">Remove</button>
                       </div>
                     ))
@@ -331,10 +383,10 @@ export default function CustomSurprisePage() {
               </div>
               <div className="text-[10px] text-brand-gray font-semibold">
                 {voiceRecording && (
-                  <span className="text-emerald-600 font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Custom Voice Note attached: {voiceRecording}</span>
+                  <span className="text-emerald-600 font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Custom Voice Note attached ({recordingSeconds}s)</span>
                 )}
                 {audioFile && (
-                  <span className="text-emerald-600 font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Custom Audio File attached: {audioFile}</span>
+                  <span className="text-emerald-600 font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Custom Audio File attached: {audioFileName || "audio"}</span>
                 )}
                 {!voiceRecording && !audioFile && (
                   <span className="text-brand-gray italic">No custom audio attachments added yet.</span>

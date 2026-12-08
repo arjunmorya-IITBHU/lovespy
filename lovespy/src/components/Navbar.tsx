@@ -11,7 +11,7 @@ import Logo from "@/components/Logo";
 export default function Navbar() {
   const pathname = usePathname();
   const { cart, wishlist } = useCart();
-  const { user, logout, openLoginModal } = useAuth();
+  const { user, logout, openLoginModal, isAdmin } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -76,7 +76,7 @@ export default function Navbar() {
               className="flex items-center gap-1.5 p-1 rounded-full hover:bg-brand-pinkLight border border-brand-pink/10 transition-all"
             >
               <img
-                src={`https://api.dicebear.com/7.x/adventurer/svg?seed=${user && user.id !== "usr-guest" ? user.name : "Guest"}`}
+                src={`https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(user?.name || "Guest")}`}
                 alt="Avatar"
                 className="w-7 h-7 rounded-full bg-white object-cover"
               />
@@ -86,12 +86,17 @@ export default function Navbar() {
             {dropdownOpen && (
               <div className="absolute right-0 mt-2 w-48 bg-white border border-brand-pink/10 rounded-2xl shadow-xl py-2 z-50">
                 <div className="px-4 py-2 border-b border-brand-pink/5 mb-1">
-                  <p className="text-xs font-bold text-brand-charcoal">{user ? user.name : "Guest Gifter"}</p>
+                  <p className="text-xs font-bold text-brand-charcoal">{user ? user.name || `+91 ${user.phone}` : "Guest Gifter"}</p>
                 </div>
                 <Link href="/dashboard" className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-charcoal hover:bg-brand-pinkLight hover:text-brand-pink transition-colors"><UserIcon className="w-4 h-4" /> My Profile</Link>
                 <Link href="/dashboard?tab=orders" className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-charcoal hover:bg-brand-pinkLight hover:text-brand-pink transition-colors"><ShoppingBag className="w-4 h-4" /> My Orders</Link>
-                {user && user.name === "Arjun Morya" && user.phone === "9950669088" && (
+                {isAdmin && (
                   <Link href="/admin" className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-charcoal hover:bg-brand-lavenderLight hover:text-brand-lavender transition-colors border-t border-brand-pink/5"><ShieldCheck className="w-4 h-4" /> Admin Panel</Link>
+                )}
+                {user ? (
+                  <button onClick={() => { setDropdownOpen(false); logout(); }} className="w-full flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-charcoal hover:bg-brand-pinkLight hover:text-brand-pink transition-colors border-t border-brand-pink/5 bg-transparent cursor-pointer text-left"><LogOut className="w-4 h-4" /> Log Out</button>
+                ) : (
+                  <button onClick={() => { setDropdownOpen(false); openLoginModal(); }} className="w-full flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-charcoal hover:bg-brand-pinkLight hover:text-brand-pink transition-colors border-t border-brand-pink/5 bg-transparent cursor-pointer text-left"><LogIn className="w-4 h-4" /> Log In</button>
                 )}
               </div>
             )}

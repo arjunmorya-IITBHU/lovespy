@@ -44,7 +44,7 @@ interface CartContextType {
   updateHamperPersonalization: (field: string, value: any) => void;
   toggleHamperDecoration: (key: string) => void;
   commitCustomHamperToCart: () => void;
-  applyCoupon: (code: string) => boolean;
+  applyCoupon: (code: string) => Promise<boolean>;
   removeCoupon: () => void;
   setUseRewardPoints: (use: boolean) => void;
   calculateSubtotal: () => number;
@@ -179,21 +179,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCustomHamper({ ...customHamper, items: newItems });
   };
 
+  // Functional updates so several changes in a row don't overwrite each other.
   const updateHamperPersonalization = (field: string, value: any) => {
-    setCustomHamper({
-      ...customHamper,
-      personalization: { ...customHamper.personalization, [field]: value },
-    });
+    setCustomHamper((prev) => ({
+      ...prev,
+      personalization: { ...prev.personalization, [field]: value },
+    }));
   };
 
   const toggleHamperDecoration = (key: string) => {
-    const decors = customHamper.personalization.decorations as any;
-    setCustomHamper({
-      ...customHamper,
-      personalization: {
-        ...customHamper.personalization,
-        decorations: { ...decors, [key]: !decors[key] },
-      },
+    setCustomHamper((prev) => {
+      const decors = (prev.personalization.decorations || {}) as any;
+      return {
+        ...prev,
+        personalization: {
+          ...prev.personalization,
+          decorations: { ...decors, [key]: !decors[key] },
+        },
+      };
     });
   };
 
@@ -247,15 +250,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
-  const applyCoupon = (code: string): boolean => {
-    const subtotal = calculateSubtotal();
-    if (code === "LOVESPY10" && subtotal >= 1999) {
-      setAppliedCoupon({ code, type: "percent", value: 10, minOrder: 1999 });
-      return true;
-    }
-    if (code === "FREEGP" && subtotal >= 1499) {
-      setAppliedCoupon({ code, type: "flat", value: 150, minOrder: 1499 });
-      return true;
+  // Coupons are checked by the server (codes are managed in the admin panel).
+  const applyCoupon = async (code: string): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, subtotal: calculateSubtotal() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.coupon) {
+        setAppliedCoupon(data.coupon);
+        return true;
+      }
+    } catch (err) {
+      console.error("Coupon check failed:", err);
     }
     return false;
   };

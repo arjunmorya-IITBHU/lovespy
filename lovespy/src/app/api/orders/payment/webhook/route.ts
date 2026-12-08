@@ -1,44 +1,44 @@
-import { NextResponse } from "next/server";
 import crypto from "crypto";
+import OrderModel from "@/models/Order";
+import { dbConnect } from "@/lib/dbServer";
+import { handle, ok, fail } from "@/lib/server/http";
+import { getRazorpayConfig } from "@/lib/server/env";
+import { markOrderPaid } from "@/lib/server/orders";
+import { safeEqual } from "@/lib/server/otp";
 
-const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || "yourWebhookSecretKey";
+/**
+ * Razorpay webhook (set it up in the Razorpay dashboard for payment.captured,
+ * order.paid and payment.failed). Confirms orders even if the customer closes
+ * the browser before returning to the site.
+ */
+export const POST = handle(async (request: Request) => {
+  const { webhookSecret } = getRazorpayConfig();
+  if (!webhookSecret) return fail("Webhook not configured.", 503);
 
-export async function POST(request: Request) {
-  try {
-    const rawBody = await request.text();
-    const signature = request.headers.get("x-razorpay-signature") || "";
+  const rawBody = await request.text();
+  if (rawBody.length > 1_000_000) return fail("Payload too large.", 413);
+  const signature = request.headers.get("x-razorpay-signature") || "";
+  const expected = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
+  if (!signature || !safeEqual(expected, signature)) return fail("Invalid signature.", 400);
 
-    // Signature verification if configured
-    if (WEBHOOK_SECRET && WEBHOOK_SECRET !== "yourWebhookSecretKey" && signature) {
-      const expectedSignature = crypto
-        .createHmac("sha256", WEBHOOK_SECRET)
-        .update(rawBody)
-        .digest("hex");
+  const payload = JSON.parse(rawBody);
+  const payment = payload?.payload?.payment?.entity;
+  const orderId: string | undefined = payment?.order_id || payload?.payload?.order?.entity?.id;
+  if (!orderId) return ok({ ignored: true });
 
-      if (expectedSignature !== signature) {
-        console.error("[Webhook Error] Signature mismatch.");
-        return NextResponse.json({ success: false, error: "Invalid signature." }, { status: 400 });
-      }
+  await dbConnect();
+  const order = await OrderModel.findOne({ razorpayOrderId: orderId }).lean<any>();
+  if (!order) return ok({ ignored: true });
+
+  if (payload.event === "payment.captured" || payload.event === "order.paid") {
+    if (payment?.amount && payment.amount !== order.total * 100) {
+      console.error(`[webhook] Amount mismatch for ${order.orderNumber}: paid ${payment.amount}, expected ${order.total * 100}`);
+      await OrderModel.updateOne({ _id: order._id }, { $set: { paymentIssue: "amount_mismatch" } });
+      return ok({ flagged: true });
     }
-
-    const payload = JSON.parse(rawBody);
-    console.log("[Razorpay Webhook Event Received]:", payload.event);
-
-    if (payload.event === "payment.captured" || payload.event === "order.paid") {
-      const payment = payload.payload.payment?.entity;
-      const orderId = payment?.order_id;
-      const paymentId = payment?.id;
-      const amount = payment?.amount; // in paise
-
-      console.log(`[Webhook Success] Payment of ₹${amount / 100} captured for order ${orderId} (Payment ID: ${paymentId})`);
-      
-      // In production database, we would update the payment status here
-      // e.g. await dbConnect(); await Order.findOneAndUpdate({ razorpay_order_id: orderId }, { paymentStatus: 'paid' })
-    }
-
-    return NextResponse.json({ success: true, message: "Webhook processed." });
-  } catch (error: any) {
-    console.error("Webhook processing error:", error);
-    return NextResponse.json({ success: false, error: error.message || "Failed to process webhook." }, { status: 500 });
+    await markOrderPaid(orderId, payment?.id || "");
+  } else if (payload.event === "payment.failed" && order.paymentStatus === "pending") {
+    await OrderModel.updateOne({ _id: order._id }, { $set: { lastPaymentError: payment?.error_description || "Payment failed" } });
   }
-}
+  return ok({});
+});

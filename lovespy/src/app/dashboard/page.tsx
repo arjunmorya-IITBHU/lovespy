@@ -4,12 +4,13 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
-import { getOrders, getProducts, getCustomers, setCustomers } from "@/lib/db";
+import { getProducts, submitReview } from "@/lib/db";
+import { fetchMyOrders } from "@/lib/orderAccess";
 import { User as UserIcon, Package, Heart, MapPin, Trash2, ShoppingCart, LogOut } from "lucide-react";
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user, logout, openLoginModal, fetchWithAuth, authenticateProfileAdmin } = useAuth();
+  const { user, authReady, logout, openLoginModal, updateProfile } = useAuth();
   const { wishlist, toggleWishlist, addToCart } = useCart();
   const products = getProducts();
 
@@ -27,7 +28,7 @@ export default function Dashboard() {
   const [reviewComment, setReviewComment] = useState("");
   const [reviewPhotoUrl, setReviewPhotoUrl] = useState("");
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProductIdToReview) {
       alert("Please select a product to review.");
@@ -37,65 +38,49 @@ export default function Dashboard() {
       alert("Please write a comment.");
       return;
     }
-    try {
-      const { getReviews, setReviews } = require("@/lib/db");
-      const currentReviews = getReviews();
-      const newRev = {
-        id: "rev-" + Date.now(),
-        productId: selectedProductIdToReview,
-        userName: user?.name || "Verified Customer",
-        rating: reviewRating,
-        title: reviewTitle || "Great Product",
-        comment: reviewComment,
-        date: new Date().toISOString().split("T")[0],
-        status: "pending" as const,
-        photos: reviewPhotoUrl ? [reviewPhotoUrl] : [],
-        userImage: ""
-      };
-      const updated = [newRev, ...currentReviews];
-      setReviews(updated);
-      alert("Your review has been submitted for administrator moderation. Thank you!");
-      setShowReviewModal(false);
-      // Reset form
-      setSelectedProductIdToReview("");
-      setReviewTitle("");
-      setReviewComment("");
-      setReviewPhotoUrl("");
-      setReviewRating(5);
-    } catch (err) {
-      console.error("Failed to submit review:", err);
+    const res = await submitReview({
+      productId: selectedProductIdToReview,
+      userName: user?.name || "Verified Customer",
+      rating: reviewRating,
+      title: reviewTitle || "Great Product",
+      comment: reviewComment,
+      photos: reviewPhotoUrl ? [reviewPhotoUrl] : [],
+    });
+    if (!res.success) {
+      alert(res.error || "Could not submit your review.");
+      return;
     }
+    alert("Your review has been submitted for administrator moderation. Thank you!");
+    setShowReviewModal(false);
+    // Reset form
+    setSelectedProductIdToReview("");
+    setReviewTitle("");
+    setReviewComment("");
+    setReviewPhotoUrl("");
+    setReviewRating(5);
   };
 
   React.useEffect(() => {
+    if (!authReady) return;
+    // Orders placed while logged in, plus any placed from this device.
+    fetchMyOrders()
+      .then(setOrdersList)
+      .catch((err) => console.error("Failed to load orders:", err));
     if (user) {
-      // Fetch user specific orders from database
-      fetchWithAuth("/api/orders")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && data.orders) {
-            setOrdersList(data.orders);
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to load user orders:", err);
-          // Fallback to local
-          setOrdersList(getOrders());
-        });
-      
-      // Update local state inputs from user record
       setProfileName(user.name || "");
       setProfilePhone(user.phone || "");
     }
-  }, [user]);
+  }, [user, authReady]);
+
+  if (!authReady) return null;
 
   if (!user) {
     return (
       <div className="max-w-md mx-auto text-center py-20 space-y-6">
-        <p className="text-sm font-bold text-brand-charcoal">Accessing account parameters requires guest identification.</p>
+        <p className="text-sm font-bold text-brand-charcoal">Please log in with your mobile number to see your profile and orders.</p>
         <div className="flex gap-4 justify-center">
           <button onClick={() => router.push("/")} className="px-8 py-3 border border-slate-200 text-slate-700 rounded-full text-xs font-semibold hover:bg-slate-50 transition-all bg-white">Go Home</button>
-          <button onClick={openLoginModal} className="px-8 py-3 bg-brand-pink text-white rounded-full text-xs font-semibold hover:bg-brand-pink/90 transition-all">Identify Guest</button>
+          <button onClick={openLoginModal} className="px-8 py-3 bg-brand-pink text-white rounded-full text-xs font-semibold hover:bg-brand-pink/90 transition-all">Log In</button>
         </div>
       </div>
     );
@@ -104,67 +89,8 @@ export default function Dashboard() {
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    const nameVal = profileName.trim();
-    const phoneVal = profilePhone.trim();
-
-    if (nameVal === "Arjun Morya" && phoneVal === "9950669088") {
-      const res = await authenticateProfileAdmin(nameVal, phoneVal);
-      if (res.success) {
-        alert("Profile saved successfully! Admin access granted.");
-      } else {
-        alert("Profile saved, but admin token acquisition failed. Please try again.");
-      }
-    } else {
-      if (user.role === "admin") {
-        logout();
-        alert("Profile details updated. Admin session ended.");
-        router.push("/");
-        return;
-      }
-      user.name = nameVal;
-      user.phone = phoneVal;
-      localStorage.setItem("lovespy_user", JSON.stringify(user));
-      alert("Profile saved successfully!");
-    }
-
-    // Sync with Admin Customer Directory
-    if (user && user.id !== "usr-guest") {
-      try {
-        const customers = getCustomers();
-        const existingIdx = customers.findIndex((c) => c.id === user.id || (user.phone && c.phone === user.phone) || (user.email && c.email === user.email));
-        
-        const nowStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) + " " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-        const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-
-        if (existingIdx > -1) {
-          customers[existingIdx] = {
-            ...customers[existingIdx],
-            name: user.name,
-            phone: user.phone,
-            email: user.email || customers[existingIdx].email,
-            status: "Active",
-            lastLogin: nowStr
-          };
-        } else {
-          customers.push({
-            id: user.id || `usr-${Date.now()}`,
-            name: user.name,
-            phone: user.phone,
-            email: user.email || "",
-            registeredDate: todayStr,
-            lastLogin: nowStr,
-            totalOrders: 0,
-            totalAmountSpent: 0,
-            status: "Active"
-          });
-        }
-        setCustomers(customers);
-      } catch (err) {
-        console.error("Failed to sync customer directory:", err);
-      }
-    }
-
-    alert("Profile saved successfully!");
+    const res = await updateProfile({ name: profileName.trim() });
+    alert(res.success ? "Profile saved successfully!" : res.error || "Could not save your profile.");
   };
 
   const handleWishlistAddToCart = (prodId: string) => {
@@ -248,9 +174,10 @@ export default function Dashboard() {
                 <input
                   type="tel"
                   value={profilePhone}
-                  onChange={(e) => setProfilePhone(e.target.value)}
+                  readOnly
+                  title="Your mobile number is verified by OTP and can't be changed here."
                   placeholder="Enter Mobile Number"
-                  className="w-full py-3 px-4 rounded-xl glass-input font-medium"
+                  className="w-full py-3 px-4 rounded-xl glass-input font-medium opacity-70 cursor-not-allowed"
                 />
               </div>
             </div>

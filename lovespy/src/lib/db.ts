@@ -1,3 +1,4 @@
+import { isPublicKey, isCollectionKey, LEGACY_PRIVATE_KEYS } from "./storeKeys";
 
 
 // ==========================================
@@ -146,9 +147,7 @@ export const addCategory = (name: string): void => {
   })();
   if (!existing.includes(name.trim())) {
     const updated = [...existing, name.trim()];
-    if (typeof window !== "undefined") {
-      localStorage.setItem("lovespy_custom_categories", JSON.stringify(updated));
-    }
+    saveToStorage("lovespy_custom_categories", updated);
   }
 };
 
@@ -156,9 +155,7 @@ export const addCategory = (name: string): void => {
  * Replace the entire stored custom categories list.
  */
 export const setCategories = (cats: string[]): void => {
-  if (typeof window !== "undefined") {
-    localStorage.setItem("lovespy_custom_categories", JSON.stringify(cats));
-  }
+  saveToStorage("lovespy_custom_categories", cats);
 };
 
 const defaultProducts: ProductType[] = [
@@ -369,19 +366,6 @@ const defaultHamperBoxes: HamperBox[] = [
   { id: "box-ribbon", name: "Luxury Ribbon Box", basePrice: 799, maxItems: 20, size: "40x40x20 cm", image: "https://images.unsplash.com/photo-1512909006721-3d6018887383?w=500" }
 ];
 
-const defaultOrders: any[] = [
-  {
-    id: "ord-1",
-    orderNumber: "LS-2026-88021",
-    date: "2026-05-18",
-    total: 2499,
-    status: "delivered",
-    deliveryType: "standard",
-    items: [{ name: "Symphony of Roses Hamper", price: 2499, qty: 1 }],
-    tracking: "TRK-99088",
-    address: "Home, Priya Sharma, 9876543210, Green Park Ext, Delhi, 110016"
-  }
-];
 
 // ==========================================
 // MOCK SURPRISE PAGE ORDERS DATABASES
@@ -419,36 +403,6 @@ export interface SurpriseOrderType {
   price: number;
 }
 
-const defaultSurpriseOrders: SurpriseOrderType[] = [
-  {
-    id: "sp-1",
-    orderNumber: "SP-2026-99321",
-    date: "2026-06-01",
-    senderName: "Aman Verma",
-    receiverName: "Neha Kapoor",
-    mobileNumber: "9876543210",
-    whatsappNumber: "9876543210",
-    email: "aman@example.com",
-    photos: ["https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=300", "https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=300"],
-    videos: ["couple_dance_slow.mp4", "birthday_surprise_reaction.mov"],
-    audioFile: "secret_voice_message.wav",
-    voiceRecording: "",
-    theme: "shinchan",
-    customThemeIdea: "",
-    songName: "Tum Se Hi",
-    songUrl: "https://spotify.link/tum-se-hi",
-    instructions: "Please make it very cute, add Shinchan expressions in the background, use red/yellow colors, and place the photos in a retro polaroid grid.",
-    messages: {
-      main: "Happy Birthday my love! You mean the absolute world to me.",
-      loveLetter: "From the day we met at the library, I knew there was something magical about you...",
-      birthdayWish: "May this year bring you endless laughter, success, and all the Shinchan comic books you want!",
-      anniversaryWish: ""
-    },
-    paymentStatus: "paid",
-    orderStatus: "New Order",
-    price: 299
-  }
-];
 
 // ==========================================
 // MOCK CMS AND DASHBOARD CONFIGURATIONS
@@ -654,17 +608,17 @@ const defaultCoupons: CouponItem[] = [
   { code: "FREEGP", type: "flat", value: 150, minOrder: 1499, desc: "Flat ₹150 off on orders above ₹1,499" }
 ];
 
-const defaultCustomers: CustomerType[] = [
-  { id: "c-1", name: "Ananya Sharma", phone: "9876543210", email: "ananya@gmail.com", registeredDate: "2026-05-10", lastLogin: "2026-07-08 14:30", totalOrders: 2, totalAmountSpent: 3500, status: "Active" },
-  { id: "c-2", name: "Rahul Mehra", phone: "9988776655", email: "rahul.m@outlook.com", registeredDate: "2026-06-01", lastLogin: "2026-07-08 15:45", totalOrders: 1, totalAmountSpent: 1200, status: "Active" },
-  { id: "c-3", name: "Priya S.", phone: "9812345678", email: "priya.s@gmail.com", registeredDate: "2026-06-15", lastLogin: "2026-07-07 09:20", totalOrders: 3, totalAmountSpent: 5200, status: "Active" }
-];
 
 // LocalStorage helpers for Next.js browser execution
 const isClient = typeof window !== "undefined";
 
+// The browser only caches PUBLIC content (catalog, banners...) in localStorage.
+// Orders, customers, coupons and settings are never stored in a visitor's browser.
+let adminMode = false;
+const collectionSnapshots: Record<string, Map<string, string>> = {};
+
 const loadFromStorage = (key: string, fallback: any) => {
-  if (isClient) {
+  if (isClient && isPublicKey(key)) {
     const data = localStorage.getItem(key);
     if (data) {
       try {
@@ -677,36 +631,63 @@ const loadFromStorage = (key: string, fallback: any) => {
   return fallback;
 };
 
-const saveToStorage = (key: string, data: any) => {
-  if (isClient) {
-    localStorage.setItem(key, JSON.stringify(data));
-    fetch("/api/db/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, value: data })
-    })
-      .then((res) => res.json())
-      .then((resData) => {
-        if (!resData.success) {
-          console.error(`[MongoDB Sync Error] Failed to sync ${key}:`, resData.error);
-          if (window.location.pathname.startsWith("/admin")) {
-            alert(`⚠️ WARNING: Failed to save changes to production cloud database. Your changes are only saved locally on this browser.\n\nError: ${resData.error || "Unknown server error"}`);
-          }
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to sync key to MongoDB:", err);
-        if (window.location.pathname.startsWith("/admin")) {
-          alert(`⚠️ WARNING: Network error. Failed to save changes to production database.\n\nError: ${err.message}`);
-        }
-      });
+const reportSaveError = (key: string, message: string) => {
+  console.error(`[Save Error] Failed to save ${key}:`, message);
+  if (isClient && window.location.pathname.startsWith("/admin")) {
+    alert(`⚠️ Your change could not be saved to the database.\n\n${message}`);
   }
+};
+
+const postJson = (url: string, body: unknown, key: string) =>
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  })
+    .then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) reportSaveError(key, data.error || `Server error (${res.status})`);
+    })
+    .catch((err) => reportSaveError(key, err?.message || "Network error"));
+
+const snapshotCollection = (key: string, list: any[]) => {
+  collectionSnapshots[key] = new Map((list || []).map((item: any) => [String(item.id), JSON.stringify(item)]));
+};
+
+/** Send only what changed in an admin collection (orders, surprise orders, customers). */
+const syncCollection = (key: string, list: any[]) => {
+  const before = collectionSnapshots[key] || new Map<string, string>();
+  const updates: any[] = [];
+  const seen = new Set<string>();
+  for (const item of list || []) {
+    const id = String(item.id);
+    seen.add(id);
+    const json = JSON.stringify(item);
+    if (before.get(id) !== json) updates.push(item);
+  }
+  const deletes = Array.from(before.keys()).filter((id) => !seen.has(id));
+  snapshotCollection(key, list);
+  if (!updates.length && !deletes.length) return;
+  postJson("/api/admin/collection", { key, updates, deletes }, key);
+};
+
+const saveToStorage = (key: string, data: any) => {
+  if (!isClient) return;
+  if (isCollectionKey(key)) {
+    if (adminMode) syncCollection(key, data);
+    return;
+  }
+  if (isPublicKey(key)) localStorage.setItem(key, JSON.stringify(data));
+  // Only a logged-in admin can change site content. Visitors' changes stay local.
+  if (!adminMode) return;
+  postJson("/api/db/sync", { key, value: data }, key);
 };
 
 let productsList: ProductType[] = loadFromStorage("lovespy_products", defaultProducts);
 let hamperBoxesMock: HamperBox[] = loadFromStorage("lovespy_boxes", defaultHamperBoxes);
-let ordersMock: Order[] = loadFromStorage("lovespy_orders", defaultOrders);
-let surpriseOrdersMock: SurpriseOrderType[] = loadFromStorage("lovespy_surprise_orders", defaultSurpriseOrders);
+let ordersMock: Order[] = [];
+let surpriseOrdersMock: SurpriseOrderType[] = [];
 let offersMock: OfferItem[] = loadFromStorage("lovespy_offers", defaultOffers);
 let heroSettingsMock: HeroSettings = loadFromStorage("lovespy_hero", defaultHeroSettings);
 
@@ -810,8 +791,8 @@ let sliderSettingsMock: HeroSliderSettings = loadFromStorage("lovespy_slider_set
 let seasonalCampaignsMock: SeasonalCampaign[] = loadFromStorage("lovespy_campaigns", defaultSeasonalCampaigns);
 let showcaseMediaMock: ShowcaseMedia[] = loadFromStorage("lovespy_showcase", defaultShowcaseMedia);
 let addonsMock: AddonItem[] = loadFromStorage("lovespy_addons", defaultAddons);
-let couponsMock: CouponItem[] = loadFromStorage("lovespy_coupons", defaultCoupons);
-let customersMock: CustomerType[] = loadFromStorage("lovespy_customers", defaultCustomers);
+let couponsMock: CouponItem[] = [];
+let customersMock: CustomerType[] = [];
 
 const defaultHamperComponents = {
   p1: [
@@ -900,25 +881,18 @@ export const setHeroSliderSettings = (newSettings: HeroSliderSettings) => {
   saveToStorage("lovespy_slider_settings", newSettings);
 };
 
-export const trackHeroView = (slideId: string) => {
-  heroSlidesMock = heroSlidesMock.map(s => {
-    if (s.id === slideId) {
-      return { ...s, views: (s.views || 0) + 1 };
-    }
-    return s;
-  });
-  saveToStorage("lovespy_hero_slides", heroSlidesMock);
+const trackHero = (slideId: string, type: "view" | "click") => {
+  if (!isClient || adminMode) return;
+  fetch("/api/track", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slideId, type }),
+    keepalive: true,
+  }).catch(() => {});
 };
 
-export const trackHeroClick = (slideId: string) => {
-  heroSlidesMock = heroSlidesMock.map(s => {
-    if (s.id === slideId) {
-      return { ...s, clicks: (s.clicks || 0) + 1 };
-    }
-    return s;
-  });
-  saveToStorage("lovespy_hero_slides", heroSlidesMock);
-};
+export const trackHeroView = (slideId: string) => trackHero(slideId, "view");
+export const trackHeroClick = (slideId: string) => trackHero(slideId, "click");
 
 export const getActiveHeroSlides = (
   slides: HeroSlide[],
@@ -1027,7 +1001,7 @@ export const defaultStoreSettings: StoreSettings = {
   smtpFrom: ""
 };
 
-export let storeSettingsMock = loadFromStorage("lovespy_store_settings", defaultStoreSettings);
+export let storeSettingsMock: StoreSettings = defaultStoreSettings;
 
 export const getStoreSettings = async (): Promise<StoreSettings> => {
   return storeSettingsMock;
@@ -1035,77 +1009,6 @@ export const getStoreSettings = async (): Promise<StoreSettings> => {
 
 export const setStoreSettings = async (newSettings: StoreSettings): Promise<void> => {
   storeSettingsMock = newSettings;
-  saveToStorage("lovespy_store_settings", newSettings);
-};
-
-export const createOrder = (orderData: any) => {
-  const newOrder = {
-    ...orderData,
-    id: `ord-${Date.now()}`,
-    orderNumber: `LS-2026-${Math.floor(10000 + Math.random() * 90000)}`,
-    date: new Date().toISOString().split("T")[0],
-    status: "confirmed",
-    tracking: `TRK-${Math.floor(100000 + Math.random() * 900000)}`,
-    shiprocketStatus: orderData.shiprocketStatus || "",
-    shiprocketAwb: orderData.shiprocketAwb || "",
-    shiprocketCourier: orderData.shiprocketCourier || "",
-    shiprocketOrderId: orderData.shiprocketOrderId || "",
-    shiprocketShipmentId: orderData.shiprocketShipmentId || "",
-    shiprocketDispatchDate: orderData.shiprocketDispatchDate || ""
-  };
-
-  // Deduct stock pool
-  const currentProducts = [...productsList];
-  let stockUpdated = false;
-
-  const deductProductStock = (prodId: string, quantity: number) => {
-    const prod = currentProducts.find(p => p.id === prodId);
-    if (prod) {
-      prod.stock = Math.max(0, prod.stock - quantity);
-      stockUpdated = true;
-    }
-  };
-
-  if (newOrder.items && Array.isArray(newOrder.items)) {
-    for (const item of newOrder.items) {
-      if (item.type === "custom-hamper") {
-        if (item.details && item.details.items && Array.isArray(item.details.items)) {
-          for (const component of item.details.items) {
-            deductProductStock(component.id, (component.qty || 1) * item.qty);
-          }
-        }
-      } else if (item.type === "custom-surprise-page") {
-        const surpriseData = {
-          ...item.details,
-          razorpayPaymentId: newOrder.razorpayPaymentId,
-          razorpayOrderId: newOrder.razorpayOrderId,
-          razorpaySignature: newOrder.razorpaySignature,
-          date: newOrder.date,
-          paymentStatus: "paid",
-        };
-        createSurpriseOrder(surpriseData);
-      } else {
-        // Simple product or preset hamper
-        const originalId = (item.details && item.details.productId) ? item.details.productId : item.id;
-        if (HAMPER_COMPONENTS[originalId]) {
-          for (const comp of HAMPER_COMPONENTS[originalId]) {
-            deductProductStock(comp.id, comp.qty * item.qty);
-          }
-        } else {
-          deductProductStock(originalId, item.qty);
-        }
-      }
-    }
-  }
-
-  if (stockUpdated) {
-    setProducts(currentProducts);
-  }
-
-  ordersMock.unshift(newOrder);
-  saveToStorage("lovespy_orders", ordersMock);
-
-  return newOrder;
 };
 
 export const updateOrderStatus = (id: string, status: string) => {
@@ -1128,21 +1031,6 @@ export const updateOrderDetails = async (id: string, updates: Partial<Order>) =>
   return !!ord;
 };
 
-
-export const createSurpriseOrder = (orderData: any) => {
-  const newOrder: SurpriseOrderType = {
-    ...orderData,
-    id: `sp-${Date.now()}`,
-    orderNumber: `SP-2026-${Math.floor(10000 + Math.random() * 90000)}`,
-    date: new Date().toISOString().split("T")[0],
-    paymentStatus: "paid",
-    orderStatus: "New Order",
-    price: 299
-  };
-  surpriseOrdersMock.unshift(newOrder);
-  saveToStorage("lovespy_surprise_orders", surpriseOrdersMock);
-  return newOrder;
-};
 
 export const updateSurpriseOrderStatus = (id: string, status: any) => {
   const ord = surpriseOrdersMock.find(o => o.id === id);
@@ -1229,4 +1117,89 @@ export const updateTheme = (id: string, updates: Partial<WishTheme>) => {
 export const deleteTheme = (id: string) => {
   wishThemesMock = wishThemesMock.filter(t => t.id !== id);
   saveToStorage("lovespy_wish_themes", wishThemesMock);
+};
+
+// ==========================================
+// SEED DEFAULTS (used by the server when the database has no saved value yet)
+// ==========================================
+export const STORE_DEFAULTS: Record<string, any> = {
+  lovespy_products: defaultProducts,
+  lovespy_boxes: defaultHamperBoxes,
+  lovespy_offers: defaultOffers,
+  lovespy_hero: defaultHeroSettings,
+  lovespy_hero_slides: defaultHeroSlides,
+  lovespy_slider_settings: defaultSliderSettings,
+  lovespy_reviews: defaultReviews,
+  lovespy_campaigns: defaultSeasonalCampaigns,
+  lovespy_showcase: defaultShowcaseMedia,
+  lovespy_addons: defaultAddons,
+  lovespy_hamper_components: defaultHamperComponents,
+  lovespy_custom_categories: [],
+  lovespy_wish_themes: defaultWishThemes,
+  lovespy_coupons: defaultCoupons,
+};
+
+// ==========================================
+// SERVER HYDRATION
+// ==========================================
+/**
+ * Load fresh data from the server into memory (and the public part into the
+ * localStorage cache). Called once on page load by DbSyncProvider.
+ */
+export const hydrateStore = (data: Record<string, any>, isAdmin: boolean) => {
+  adminMode = isAdmin;
+  if (isClient) {
+    // Remove private data that older versions cached in visitors' browsers.
+    LEGACY_PRIVATE_KEYS.forEach((k) => localStorage.removeItem(k));
+    Object.keys(data).forEach((k) => {
+      if (isPublicKey(k)) localStorage.setItem(k, JSON.stringify(data[k]));
+    });
+  }
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(data, k) && data[k] != null;
+  if (has("lovespy_products")) productsList = data.lovespy_products;
+  if (has("lovespy_boxes")) hamperBoxesMock = data.lovespy_boxes;
+  if (has("lovespy_offers")) offersMock = data.lovespy_offers;
+  if (has("lovespy_hero")) heroSettingsMock = data.lovespy_hero;
+  if (has("lovespy_hero_slides")) heroSlidesMock = data.lovespy_hero_slides;
+  if (has("lovespy_slider_settings")) sliderSettingsMock = data.lovespy_slider_settings;
+  if (has("lovespy_reviews")) reviewsMock = data.lovespy_reviews;
+  if (has("lovespy_campaigns")) seasonalCampaignsMock = data.lovespy_campaigns;
+  if (has("lovespy_showcase")) showcaseMediaMock = data.lovespy_showcase;
+  if (has("lovespy_addons")) addonsMock = data.lovespy_addons;
+  if (has("lovespy_wish_themes")) wishThemesMock = data.lovespy_wish_themes;
+  if (has("lovespy_hamper_components")) {
+    Object.keys(HAMPER_COMPONENTS).forEach((k) => delete HAMPER_COMPONENTS[k]);
+    Object.assign(HAMPER_COMPONENTS, data.lovespy_hamper_components);
+  }
+  couponsMock = isAdmin && has("lovespy_coupons") ? data.lovespy_coupons : [];
+  ordersMock = isAdmin && has("lovespy_orders") ? data.lovespy_orders : [];
+  surpriseOrdersMock = isAdmin && has("lovespy_surprise_orders") ? data.lovespy_surprise_orders : [];
+  customersMock = isAdmin && has("lovespy_customers") ? data.lovespy_customers : [];
+  snapshotCollection("lovespy_orders", ordersMock);
+  snapshotCollection("lovespy_surprise_orders", surpriseOrdersMock);
+  snapshotCollection("lovespy_customers", customersMock);
+};
+
+export const isAdminMode = () => adminMode;
+
+/** Submit a customer review. It is saved as "pending" until an admin approves it. */
+export const submitReview = async (review: {
+  productId: string;
+  rating: number;
+  title?: string;
+  comment: string;
+  userName?: string;
+  photos?: string[];
+}): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const res = await fetch("/api/reviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(review),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.success ? { success: true } : { success: false, error: data.error || "Could not submit your review." };
+  } catch {
+    return { success: false, error: "Network error. Please try again." };
+  }
 };

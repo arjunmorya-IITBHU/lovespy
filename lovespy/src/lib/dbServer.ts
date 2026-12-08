@@ -1,209 +1,106 @@
+import "server-only";
 import mongoose from "mongoose";
-import UserModel from "@/models/User";
-import ProductModel from "@/models/Product";
-import OrderModel from "@/models/Order";
-import CouponModel from "@/models/Coupon";
 import SettingsModel from "@/models/Settings";
-
-import {
-  createOrder as createOrderClient,
-  updateOrderDetails as updateOrderDetailsClient,
-  defaultStoreSettings,
-  StoreSettings,
-  Order
-} from "./db";
-import { CloudCog } from "lucide-react";
+import { defaultStoreSettings, StoreSettings } from "./db";
+import { HttpError } from "./server/http";
 
 const MONGODB_URI = process.env.MONGODB_URI || "";
-console.log({"yahi to hai":MONGODB_URI})
 
-let cached = (global as any).mongoose;
+type Cache = { conn: typeof mongoose | null; promise: Promise<typeof mongoose> | null };
+const cached: Cache = (global as any).__lsMongoose || { conn: null, promise: null };
+(global as any).__lsMongoose = cached;
 
-if (!cached) {
-  cached = (global as any).mongoose = { conn: null, promise: null };
-}
+export const isDbConfigured = () =>
+  !!MONGODB_URI && !MONGODB_URI.includes("<db_password>") && !MONGODB_URI.includes("username:password");
 
-export async function dbConnect() {
- 
-  if (cached.conn) {
-    return cached.conn;
+/**
+ * Connect to MongoDB. Throws a 503 if the database is not configured or unreachable,
+ * so nothing silently "pretends" to save data.
+ */
+export async function dbConnect(): Promise<typeof mongoose> {
+  if (cached.conn) return cached.conn;
+  if (!isDbConfigured()) {
+    throw new HttpError(503, "The store database is not configured yet (MONGODB_URI).");
   }
-
   if (!cached.promise) {
-    if (!MONGODB_URI || MONGODB_URI.includes("username:password")) {
-      console.warn("MongoDB connection string missing or placeholder. Operating in simulated seed database mode.");
-      return null;
-    }
-    const opts = {
+    cached.promise = mongoose.connect(MONGODB_URI, {
       bufferCommands: false,
-      serverSelectionTimeoutMS: 5000,
-      connectTimeoutMS: 5000
-    };
-
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongooseInstance) => {
-      return mongooseInstance;
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
     });
   }
-
   try {
     cached.conn = await cached.promise;
   } catch (e) {
-    console.error("MongoDB connection failed, falling back to simulated seed database mode:", e);
     cached.promise = null;
-    return null;
+    console.error("[db] MongoDB connection failed:", (e as Error).message);
+    throw new HttpError(503, "The store database is temporarily unavailable.");
   }
-
   return cached.conn;
 }
 
-export const getStoreSettings = async (): Promise<StoreSettings> => {
-  const conn = await dbConnect();
-  if (conn) {
-    try {
-      let settings = await SettingsModel.findOne();
-      if (!settings) {
-        settings = await SettingsModel.create(defaultStoreSettings);
-      }
-      return settings.toObject();
-    } catch (err) {
-      console.error("Failed to load settings from MongoDB:", err);
+/** Fields of the store settings that are passwords / tokens and must never reach a browser. */
+export const SECRET_SETTING_FIELDS = ["shiprocketPassword", "shiprocketToken", "twilioAuthToken", "smtpPass"] as const;
+export const SECRET_MASK = "••••••••";
+
+export async function getStoreSettings(): Promise<StoreSettings> {
+  await dbConnect();
+  let settings = await SettingsModel.findOne().lean<any>();
+  if (!settings) settings = (await SettingsModel.create(defaultStoreSettings)).toObject();
+  const { _id, __v, createdAt, updatedAt, ...rest } = settings;
+  return { ...defaultStoreSettings, ...rest };
+}
+
+/** Settings anyone may see (needed for showing delivery charges). */
+export async function getPublicStoreSettings() {
+  const s = await getStoreSettings().catch(() => defaultStoreSettings);
+  return {
+    deliveryCharge: s.deliveryCharge,
+    freeShippingThreshold: s.freeShippingThreshold,
+    freeShippingEnabled: s.freeShippingEnabled,
+  };
+}
+
+/** Settings for the admin panel: secrets are replaced with a mask. */
+export async function getMaskedStoreSettings() {
+  const s: any = await getStoreSettings();
+  for (const f of SECRET_SETTING_FIELDS) s[f] = s[f] ? SECRET_MASK : "";
+  return s as StoreSettings;
+}
+
+const ALLOWED_SETTING_FIELDS: Record<string, "number" | "boolean" | "string"> = {
+  deliveryCharge: "number",
+  freeShippingThreshold: "number",
+  freeShippingEnabled: "boolean",
+  shiprocketEmail: "string",
+  shiprocketPassword: "string",
+  shiprocketToken: "string",
+  twilioAccountSid: "string",
+  twilioAuthToken: "string",
+  twilioFromNumber: "string",
+  smtpHost: "string",
+  smtpPort: "number",
+  smtpUser: "string",
+  smtpPass: "string",
+  smtpFrom: "string",
+};
+
+/** Save settings. A masked secret ("••••••••") means "keep the current value". */
+export async function setStoreSettings(input: Partial<StoreSettings>): Promise<void> {
+  await dbConnect();
+  const update: Record<string, unknown> = {};
+  for (const [field, type] of Object.entries(ALLOWED_SETTING_FIELDS)) {
+    if (!(field in (input as any))) continue;
+    const v = (input as any)[field];
+    if (type === "number") {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) update[field] = n;
+    } else if (type === "boolean") {
+      update[field] = !!v;
+    } else if (typeof v === "string") {
+      if ((SECRET_SETTING_FIELDS as readonly string[]).includes(field) && v === SECRET_MASK) continue;
+      update[field] = v.trim().slice(0, 500);
     }
   }
-  return defaultStoreSettings;
-};
-
-export const setStoreSettings = async (newSettings: StoreSettings): Promise<void> => {
-  const conn = await dbConnect();
-  if (conn) {
-    try {
-      let settings = await SettingsModel.findOne();
-      if (settings) {
-        Object.assign(settings, newSettings);
-        await settings.save();
-      } else {
-        await SettingsModel.create(newSettings);
-      }
-    } catch (err) {
-      console.error("Failed to save settings to MongoDB:", err);
-    }
-  }
-};
-
-export const createOrder = (orderData: any) => {
-  // Call the client-side/mock function to update local state and get standard formatted order
-  const newOrder = createOrderClient(orderData);
-
-  // Save to MongoDB asynchronously (only if DB is connected)
-  dbConnect().then((conn) => {
-    if (conn) {
-      const uId = mongoose.Types.ObjectId.isValid(newOrder.user_id)
-        ? new mongoose.Types.ObjectId(newOrder.user_id)
-        : new mongoose.Types.ObjectId(); // generated fallback
-
-      OrderModel.create({
-        orderNumber: newOrder.orderNumber,
-        userId: uId,
-        deliveryName: newOrder.delivery_name,
-        deliveryPhone: newOrder.delivery_phone,
-        deliveryLine1: newOrder.delivery_line1,
-        deliveryLine2: newOrder.delivery_line2 || "",
-        deliveryCity: newOrder.delivery_city,
-        deliveryState: newOrder.delivery_state,
-        deliveryPincode: newOrder.delivery_pincode,
-        status: "confirmed",
-        deliveryType: newOrder.delivery_type || "standard",
-        deliveryDate: newOrder.delivery_date,
-        deliverySlot: newOrder.delivery_slot || "Standard Slot",
-        subtotal: newOrder.subtotal,
-        shippingCharge: newOrder.shipping_charge || 0,
-        discountAmount: newOrder.discount_amount || 0,
-        totalAmount: newOrder.total_amount || newOrder.total || 0,
-        couponCode: newOrder.coupon_code || "",
-        pointsRedeemed: newOrder.points_redeemed || 0,
-        items: newOrder.items,
-        razorpayOrderId: newOrder.razorpayOrderId || "",
-        razorpayPaymentId: newOrder.razorpayPaymentId || "",
-        razorpaySignature: newOrder.razorpaySignature || "",
-        shiprocketOrderId: newOrder.shiprocketOrderId || "",
-        shiprocketShipmentId: newOrder.shiprocketShipmentId || ""
-      }).then(() => {
-        console.log(`[MongoDB] Successfully saved order ${newOrder.orderNumber}`);
-      }).catch((err) => {
-        console.error("Failed to create Order in MongoDB:", err);
-      });
-    }
-  });
-
-  return newOrder;
-};
-
-export const updateOrderDetails = async (id: string, updates: Partial<Order>) => {
-  // Call the client-side/mock update
-  await updateOrderDetailsClient(id, updates);
-
-  const conn = await dbConnect();
-  if (conn) {
-    try {
-      const isMongoId = id.match(/^[0-9a-fA-F]{24}$/);
-      const query = isMongoId ? { _id: id } : { orderNumber: id };
-      const orderDoc = await OrderModel.findOne(query);
-      if (orderDoc) {
-        Object.assign(orderDoc, updates);
-        await orderDoc.save();
-        return true;
-      }
-    } catch (err) {
-      console.error("Failed to update order details in MongoDB:", err);
-    }
-  }
-  return false;
-};
-
-// Re-export all client-safe methods and mock databases
-export {
-  getCategories,
-  getProducts,
-  setProducts,
-  getHamperBoxes,
-  setHamperBoxes,
-  getOrders,
-  setOrders,
-  getSurpriseOrders,
-  setSurpriseOrders,
-  getOffers,
-  setOffers,
-  getHeroBanner,
-  setHeroBanner,
-  getSeasonalCampaigns,
-  setSeasonalCampaigns,
-  getShowcaseMedia,
-  setShowcaseMedia,
-  getAddons,
-  setAddons,
-  getCoupons,
-  setCoupons,
-  getCustomers,
-  setCustomers,
-  updateOrderStatus,
-  createSurpriseOrder,
-  updateSurpriseOrderStatus,
-  getEffectiveStock
-} from "./db";
-
-// Re-export all type definitions for full type safety
-export type {
-  ProductType,
-  Product,
-  Order,
-  Category,
-  HamperBox,
-  SurpriseOrderType,
-  OfferItem,
-  HeroSettings,
-  SeasonalCampaign,
-  ShowcaseMedia,
-  AddonItem,
-  CouponItem,
-  CustomerType,
-  StoreSettings
-} from "./db";
+  await SettingsModel.findOneAndUpdate({}, { $set: update }, { upsert: true });
+}

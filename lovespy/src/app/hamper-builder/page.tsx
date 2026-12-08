@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { getHamperBoxes, getProducts, getAddons, getEffectiveStock, getThemes, WishTheme } from "@/lib/db";
+import { uploadFile, uploadFiles } from "@/lib/upload";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
@@ -91,6 +92,7 @@ export default function HamperBuilder() {
   const [customThemeBg, setCustomThemeBg] = useState<string | null>(null);
   const [customThemeAudio, setCustomThemeAudio] = useState<string | null>(null);
   const [useCustomTheme, setUseCustomTheme] = useState(false);
+  const [customThemeAudioUrl, setCustomThemeAudioUrl] = useState<string | null>(null);
 
   const themes = getThemes();
   const photoInputRef = React.useRef<HTMLInputElement>(null);
@@ -163,12 +165,14 @@ export default function HamperBuilder() {
     setActiveStep(2); // Automatically advance to Add-ons selection
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (!files || files.length === 0) return;
+    const urls = await uploadFiles(files);
+    e.target.value = "";
+    if (!urls.length) return;
     const currentPhotos = customHamper.personalization.photos || [];
-    const newFileNames = Array.from(files).map(f => f.name);
-    const newPhotos = [...currentPhotos, ...newFileNames];
+    const newPhotos = [...currentPhotos, ...urls].slice(0, 10);
     updateHamperPersonalization("photos", newPhotos);
     updateHamperPersonalization("photoName", `${newPhotos.length} Photo(s)`);
   };
@@ -180,11 +184,16 @@ export default function HamperBuilder() {
     updateHamperPersonalization("photoName", newPhotos.length > 0 ? `${newPhotos.length} Photo(s)` : "");
   };
 
-  const handleVoiceRecord = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVoiceRecord = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+    try {
+      const url = await uploadFile(file);
       updateHamperPersonalization("voiceQrAttached", true);
       updateHamperPersonalization("voiceFileName", file.name);
+      updateHamperPersonalization("voiceFileUrl", url);
+    } catch (err: any) {
+      alert(err?.message || "Upload failed.");
     }
   };
 
@@ -222,44 +231,16 @@ export default function HamperBuilder() {
     setFallingItems((prev) => [...prev, newItem]);
   };
 
-  const handleCouponApply = (e: React.FormEvent) => {
-    e.preventDefault();
-    const success = applyCoupon(couponCode);
-    if (success) {
-      setCouponMsg("Coupon applied successfully! 🎉");
-    } else {
-      setCouponMsg("Invalid coupon code or minimum amount not met.");
-    }
-  };
-
-  const simulateCheckout = () => {
-    setCheckoutStatus("processing");
-    console.log("Initializing secure Razorpay gateway simulation...");
-    console.log("Hamper Configuration: ", {
-      box: customHamper.box,
-      items: customHamper.items,
-      personalization: customHamper.personalization,
-      theme: selectedThemeId,
-      discount: calculateDiscount(),
-      total: calculateGrandTotal()
-    });
-
-    setTimeout(() => {
-      // Simulate 90% success rate
-      const isSuccess = Math.random() > 0.1;
-      if (isSuccess) {
-        setCheckoutStatus("success");
-        console.log("Payment status: SUCCESS. Transaction ID: TXN_" + Date.now());
-        setTimeout(() => {
-          commitCustomHamperToCart();
-          router.push("/cart");
-        }, 1500);
-      } else {
-        setCheckoutStatus("fail");
-        console.log("Payment status: FAILED. Please retry.");
-      }
-    }, 2500);
-  };
+  // Save the chosen wish theme with the hamper so the team sees it on the order.
+  useEffect(() => {
+    updateHamperPersonalization(
+      "wishTheme",
+      useCustomTheme
+        ? { custom: true, backgroundUrl: customThemeBg || "", audioUrl: customThemeAudioUrl || "", audioName: customThemeAudio || "" }
+        : { id: selectedThemeId }
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useCustomTheme, selectedThemeId, customThemeBg, customThemeAudio, customThemeAudioUrl]);
 
   // Filter products by category
   const filteredProducts = selectedCat === "all"
@@ -704,7 +685,7 @@ export default function HamperBuilder() {
                       <div className="flex flex-wrap gap-1.5 pt-1.5">
                         {customHamper.personalization.photos.map((ph, idx) => (
                           <span key={idx} className="inline-flex items-center gap-1 bg-brand-pinkLight border border-brand-pink/15 text-brand-pink text-[9px] font-bold py-1 px-2.5 rounded-full">
-                            {ph}
+                            {ph.startsWith("/api/uploads/") ? `Photo ${idx + 1}` : ph}
                             <button type="button" onClick={() => removePhoto(idx)} className="hover:text-brand-charcoal text-slate-400 font-extrabold ml-1">×</button>
                           </span>
                         ))}
@@ -778,7 +759,7 @@ export default function HamperBuilder() {
                           className="w-full text-[10px] text-brand-gray file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-brand-pinkLight file:text-brand-pink hover:file:bg-brand-pink/10 file:cursor-pointer"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) { setCustomThemeBg(URL.createObjectURL(f)); setUseCustomTheme(true); }
+                            if (f) uploadFile(f).then((url) => { setCustomThemeBg(url); setUseCustomTheme(true); }).catch((err) => alert(err.message));
                           }}
                         />
                       </div>
@@ -790,7 +771,7 @@ export default function HamperBuilder() {
                           className="w-full text-[10px] text-brand-gray file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[10px] file:font-bold file:bg-brand-lavenderLight file:text-brand-lavender hover:file:bg-brand-lavender/10 file:cursor-pointer"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) { setCustomThemeAudio(f.name); setUseCustomTheme(true); }
+                            if (f) uploadFile(f).then((url) => { setCustomThemeAudio(f.name); setCustomThemeAudioUrl(url); setUseCustomTheme(true); }).catch((err) => alert(err.message));
                           }}
                         />
                       </div>

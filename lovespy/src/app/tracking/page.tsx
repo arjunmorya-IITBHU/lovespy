@@ -2,13 +2,12 @@
 
 import React, { useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { getOrders } from "@/lib/db";
+import { fetchOrder } from "@/lib/orderAccess";
 import { Check, Package, Truck, Navigation, Gift, ChevronLeft, Download, Search, Info } from "lucide-react";
 
 function TrackingPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const orders = getOrders();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchError, setSearchError] = useState("");
@@ -20,29 +19,15 @@ function TrackingPageContent() {
 
   React.useEffect(() => {
     if (urlOrderId) {
-      const localMatch = orders.find((o) => o.id === urlOrderId || o.orderNumber === urlOrderId);
-      if (localMatch) {
-        setTrackedOrder(localMatch);
-      } else {
-        // Fetch from API
-        fetch(`/api/orders`)
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.success && data.orders) {
-              const matched = data.orders.find((o: any) => o.id === urlOrderId || o.orderNumber === urlOrderId);
-              if (matched) {
-                setTrackedOrder(matched);
-              }
-            }
-          })
-          .catch((err) => console.error(err));
-      }
+      fetchOrder(urlOrderId)
+        .then((o) => setTrackedOrder(o))
+        .catch((err) => console.error(err));
     } else {
       setTrackedOrder(null);
     }
-  }, [urlOrderId, orders]);
+  }, [urlOrderId]);
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     setSearchError("");
     const trimmed = searchQuery.trim().toUpperCase();
@@ -50,37 +35,17 @@ function TrackingPageContent() {
       setSearchError("Please enter an Order ID or Order Number.");
       return;
     }
-
-    const found = orders.find(
-      (o) => o.id.toUpperCase() === trimmed || o.orderNumber.toUpperCase() === trimmed
-    );
-
-    if (found) {
-      setTrackedOrder(found);
-      router.push(`/tracking?id=${found.id}`);
-    } else {
-      // Try fetching from API
-      fetch(`/api/orders`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && data.orders) {
-            const apiMatch = data.orders.find(
-              (o: any) => o.id.toUpperCase() === trimmed || o.orderNumber.toUpperCase() === trimmed
-            );
-            if (apiMatch) {
-              setTrackedOrder(apiMatch);
-              router.push(`/tracking?id=${apiMatch.id}`);
-            } else {
-              setSearchError("No order found with that ID or Order Number. Please check and try again.");
-            }
-          } else {
-            setSearchError("No order found with that ID or Order Number.");
-          }
-        })
-        .catch((err) => {
-          console.error(err);
-          setSearchError("No order found with that ID or Order Number.");
-        });
+    try {
+      const found = await fetchOrder(trimmed) || await fetchOrder(searchQuery.trim());
+      if (found) {
+        setTrackedOrder(found);
+        router.push(`/tracking?id=${encodeURIComponent(found.orderNumber || found.id)}`);
+      } else {
+        setSearchError("No order found with that ID or Order Number. Please check and try again.");
+      }
+    } catch (err) {
+      console.error(err);
+      setSearchError("No order found with that ID or Order Number.");
     }
   };
 

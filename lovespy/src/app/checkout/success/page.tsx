@@ -3,7 +3,7 @@
 import React, { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { getOrders } from "@/lib/db";
+import { fetchOrder, rememberOrder } from "@/lib/orderAccess";
 import { CheckCircle2, PackageCheck, Calendar, Home } from "lucide-react";
 import confetti from "canvas-confetti";
 
@@ -22,22 +22,11 @@ function SuccessPageContent() {
     });
 
     if (orderId) {
-      const orders = getOrders();
-      const matched = orders.find((o: any) => o.id === orderId || o.orderNumber === orderId);
-      if (matched) {
-        setOrder(matched);
-      } else {
-        // Fetch from API route if available
-        fetch(`/api/orders`)
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.success && data.orders) {
-              const apiMatch = data.orders.find((o: any) => o.id === orderId || o.orderNumber === orderId);
-              if (apiMatch) setOrder(apiMatch);
-            }
-          })
-          .catch((err) => console.error(err));
-      }
+      const token = searchParams.get("t") || "";
+      if (token) rememberOrder(orderId, token);
+      fetchOrder(orderId, token)
+        .then((o) => o && setOrder(o))
+        .catch((err) => console.error(err));
     }
   }, [orderId]);
 
