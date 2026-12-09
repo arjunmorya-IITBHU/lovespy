@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display, Cormorant_Garamond } from "next/font/google";
+import localFont from "next/font/local";
 import "../styles/globals.css";
 import Navbar from "@/components/Navbar";
 import AnnouncementBar from "@/components/AnnouncementBar";
@@ -12,22 +12,26 @@ import { AuthProvider } from "@/context/AuthContext";
 import DbSyncProvider from "@/components/DbSyncProvider";
 import { Suspense } from "react";
 
-const inter = Inter({
-  subsets: ["latin"],
+// Fonts are stored in the project (src/fonts) so builds never depend on Google Fonts being reachable.
+const inter = localFont({
+  src: "../fonts/inter-latin-wght-normal.woff2",
   variable: "--font-inter",
-  weight: ["300", "400", "500", "600", "700"],
+  weight: "300 700",
+  display: "swap",
 });
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
+const playfair = localFont({
+  src: "../fonts/playfair-display-latin-wght-normal.woff2",
   variable: "--font-playfair",
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
+  display: "swap",
 });
 
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
+const cormorant = localFont({
+  src: "../fonts/cormorant-garamond-latin-wght-normal.woff2",
   variable: "--font-cormorant",
-  weight: ["300", "400", "500", "600", "700"],
+  weight: "300 700",
+  display: "swap",
 });
 
 export const metadata: Metadata = {

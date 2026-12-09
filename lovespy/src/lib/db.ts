@@ -162,7 +162,7 @@ export const setCategories = (cats: string[]): void => {
 const defaultProducts: ProductType[] = [
   {
     id: "p1",
-    name: "Symphony of Roses Hamper prem mourya",
+    name: "Symphony of Roses Hamper",
     slug: "symphony-roses-hamper",
     price: 2499,
     rating: 4.8,
@@ -176,7 +176,7 @@ const defaultProducts: ProductType[] = [
   },
   {
     id: "p2",
-    name: "Midnight Sweetheart Box prem mourya",
+    name: "Midnight Sweetheart Box",
     slug: "midnight-sweetheart-box",
     price: 1899,
     rating: 4.9,
