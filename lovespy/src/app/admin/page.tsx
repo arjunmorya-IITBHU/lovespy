@@ -28,6 +28,7 @@ import {
   getShowcaseMedia,
   setShowcaseMedia,
   getAddons,
+  getSiteInfo,
   setAddons,
   getCoupons,
   setCoupons,
@@ -85,6 +86,7 @@ import Logo from "@/components/Logo";
 import { UploadingReader } from "@/lib/upload";
 import SiteInfoPanel from "@/components/admin/SiteInfoPanel";
 import InboxPanel from "@/components/admin/InboxPanel";
+import OrderMedia, { downloadUrl } from "@/components/admin/OrderMedia";
 
 export default function AdminDashboard() {
   const { isAdmin, authReady, adminLogin, adminLogout } = useAuth();
@@ -2973,20 +2975,19 @@ export default function AdminDashboard() {
                             <div className="space-y-0.5">
                               <strong>Personalization:</strong>
                               {item.details.personalization.photos?.length > 0 && (
-                                <p>• Polaroid Magnet Photos ({item.details.personalization.photos.length} uploaded) - ₹{item.details.personalization.photos.length * 15}</p>
+                                <p>• Polaroid Magnet Photos ({item.details.personalization.photos.length} uploaded) - ₹{item.details.personalization.photos.length * getSiteInfo().pricing.photoPrice}</p>
                               )}
                               {item.details.personalization.voiceQrAttached && (
-                                <p>• Custom Voice Message QR Attached - ₹25</p>
+                                <p>• Custom Voice Message QR Attached - ₹{getSiteInfo().pricing.voiceQrPrice}</p>
                               )}
                               {item.details.personalization.decorations && Object.values(item.details.personalization.decorations).some(Boolean) && (
                                 <div>
                                   <span className="font-semibold">Accents:</span>
                                   <span className="pl-1">
-                                    {item.details.personalization.decorations["ad-1"] && "Fairy Lights (₹99), "}
-                                    {item.details.personalization.decorations["ad-2"] && "Pastel Breaths (₹149), "}
-                                    {item.details.personalization.decorations["ad-3"] && "Red Ribbon (₹49), "}
-                                    {item.details.personalization.decorations["ad-4"] && "Stickers Pack (₹29), "}
-                                    {item.details.personalization.decorations["ad-5"] && "Velvet Wrap (₹199)"}
+                                    {getAddons()
+                                      .filter((ad) => item.details.personalization.decorations[ad.id])
+                                      .map((ad) => `${ad.name} (₹${ad.price})`)
+                                      .join(", ")}
                                   </span>
                                 </div>
                               )}
@@ -2994,6 +2995,8 @@ export default function AdminDashboard() {
                           )}
                         </div>
                       )}
+
+                      <OrderMedia item={item} />
                     </div>
                   );
                 })}
@@ -3192,7 +3195,7 @@ export default function AdminDashboard() {
                     {selectedSurpriseOrder.videos.map((vid: string, index: number) => (
                       <div key={index} className="flex justify-between items-center bg-white p-2 rounded-xl border">
                         <span className="font-mono text-[10px] text-slate-600 truncate max-w-[200px]">{vid}</span>
-                        <a href={vid.startsWith("http") ? vid : "#"} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 bg-brand-pinkLight hover:bg-brand-pink text-brand-pink hover:text-white transition-colors rounded text-[9px] font-extrabold">
+                        <a href={vid.startsWith("http") || vid.startsWith("/api/uploads/") ? downloadUrl(vid) : "#"} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 bg-brand-pinkLight hover:bg-brand-pink text-brand-pink hover:text-white transition-colors rounded text-[9px] font-extrabold">
                           Download File
                         </a>
                       </div>
@@ -3207,7 +3210,7 @@ export default function AdminDashboard() {
                   <p className="font-bold text-[10px] uppercase text-brand-gray">Dedicated Audio / Voice Note</p>
                   <div className="flex justify-between items-center bg-white p-2 rounded-xl border">
                     <span className="font-mono text-[10px] text-slate-600 truncate max-w-[200px]">{selectedSurpriseOrder.audioFile || selectedSurpriseOrder.voiceRecording || selectedSurpriseOrder.audio}</span>
-                    <a href={selectedSurpriseOrder.audioFile || selectedSurpriseOrder.voiceRecording || selectedSurpriseOrder.audio || "#"} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 bg-brand-pinkLight hover:bg-brand-pink text-brand-pink hover:text-white transition-colors rounded text-[9px] font-extrabold">
+                    <a href={downloadUrl(selectedSurpriseOrder.audioFile || selectedSurpriseOrder.voiceRecording || selectedSurpriseOrder.audio || "#")} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 bg-brand-pinkLight hover:bg-brand-pink text-brand-pink hover:text-white transition-colors rounded text-[9px] font-extrabold">
                       Play / Download Audio
                     </a>
                   </div>
