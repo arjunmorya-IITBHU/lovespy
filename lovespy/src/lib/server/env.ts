@@ -42,9 +42,16 @@ export function getRazorpayConfig() {
   };
 }
 
+/** Clean a pasted value: spaces, surrounding quotes, and the \$ escapes used in .env files. */
+const cleanEnv = (v: string | undefined) =>
+  (v || "").trim().replace(/^["']+|["']+$/g, "").replace(/\\\$/g, "$").trim();
+
 export function getAdminConfig() {
-  return {
-    username: (process.env.ADMIN_USERNAME || "").trim(),
-    passwordHash: (process.env.ADMIN_PASSWORD_HASH || "").trim(),
-  };
+  const username = cleanEnv(process.env.ADMIN_USERNAME);
+  const passwordHash = cleanEnv(process.env.ADMIN_PASSWORD_HASH);
+  if (passwordHash && !/^\$2[aby]\$\d{2}\$.{53}$/.test(passwordHash)) {
+    // Shown only in the server logs (Vercel → Logs), never to visitors.
+    console.warn(`[admin] ADMIN_PASSWORD_HASH doesn't look like a bcrypt hash (length ${passwordHash.length}). Regenerate it with npm run hash-password.`);
+  }
+  return { username, passwordHash };
 }
