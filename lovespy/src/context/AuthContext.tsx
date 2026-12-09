@@ -26,6 +26,8 @@ interface AuthContextType {
   closeLoginModal: () => void;
   sendOTP: (payload: { phone?: string; email?: string }) => Promise<Result & { devHint?: string }>;
   verifyOTP: (payload: { phone?: string; email?: string; otp: string; name?: string }) => Promise<Result>;
+  /** Log in with just name + mobile number (when Admin → Customer Login is "Simple"). */
+  quickLogin: (payload: { name: string; phone: string }) => Promise<Result>;
   updateProfile: (payload: { name?: string; email?: string }) => Promise<Result>;
   adminLogin: (payload: { username: string; password: string }) => Promise<Result>;
   adminLogout: () => Promise<void>;
@@ -108,6 +110,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const quickLogin: AuthContextType["quickLogin"] = async (payload) => {
+    try {
+      const { ok, data } = await postJson("/api/auth/quick-login", payload);
+      if (ok && data.user) {
+        setUser(data.user);
+        closeLoginModal();
+        return { success: true };
+      }
+      return { success: false, error: data.error || "Login failed." };
+    } catch {
+      return { success: false, error: "Network error. Please check your connection." };
+    }
+  };
+
   const updateProfile: AuthContextType["updateProfile"] = async (payload) => {
     try {
       const { ok, data } = await postJson("/api/auth/me", payload, "PATCH");
@@ -159,6 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         closeLoginModal,
         sendOTP,
         verifyOTP,
+        quickLogin,
         updateProfile,
         adminLogin,
         adminLogout,

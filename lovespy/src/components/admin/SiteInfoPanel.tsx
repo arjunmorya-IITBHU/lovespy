@@ -47,6 +47,24 @@ export default function SiteInfoPanel({ showToast }: { showToast?: (msg: string)
 
       <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
         <div className={cardClass}>
+          <h3 className={titleClass}>Customer Login</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {([
+              ["simple", "Name + mobile number only", "Fastest. No code is sent. For privacy, customers see only orders placed from their own phone/browser."],
+              ["otp", "With verification code", "A 6-digit code by SMS or email. Customers see all their orders on any device. Needs Gmail (free) or Twilio set up."],
+            ] as const).map(([mode, title, desc]) => (
+              <label key={mode} className={`p-4 rounded-2xl border cursor-pointer transition-all ${info.login.mode === mode ? "border-brand-pink bg-brand-pinkLight/40" : "border-brand-pink/10 bg-white hover:border-brand-pink/40"}`}>
+                <div className="flex items-center gap-2">
+                  <input type="radio" name="login-mode" checked={info.login.mode === mode} onChange={() => set("login", "mode", mode)} className="text-brand-pink focus:ring-brand-pink" />
+                  <span className="text-xs font-bold text-brand-charcoal">{title}</span>
+                </div>
+                <p className="text-[10px] text-brand-gray mt-1.5 leading-relaxed">{desc}</p>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className={cardClass}>
           <h3 className={titleClass}>Prices & Charges (₹)</h3>
           <p className="text-[10px] text-brand-gray -mt-2">Used everywhere on the site and when the server calculates the order total.</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

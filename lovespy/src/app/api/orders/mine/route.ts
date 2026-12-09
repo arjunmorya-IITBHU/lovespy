@@ -19,7 +19,9 @@ export const POST = handle(async (request: Request) => {
 
   const session = await getCustomerSession();
   const or: any[] = tokens.map((x) => ({ id: x.id, accessToken: x.t }));
-  if (session) or.push({ userId: session.uid });
+  // Account-wide order history only for verified logins. Quick (unverified) logins
+  // see only orders placed from this device, so typing someone else's number shows nothing.
+  if (session && session.v !== false) or.push({ userId: session.uid });
   if (!or.length) return ok({ orders: [] });
 
   await dbConnect();

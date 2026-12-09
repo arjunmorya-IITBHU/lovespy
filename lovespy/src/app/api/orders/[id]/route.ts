@@ -21,7 +21,7 @@ export const GET = handle(async (request: Request, ctx: { params: Promise<{ id: 
   const session = await getCustomerSession();
   const admin = await getAdminSession();
   const isOwner =
-    (token && safeEqual(token, order.accessToken)) || (session && order.userId && session.uid === order.userId) || !!admin;
+    (token && safeEqual(token, order.accessToken)) || (session && session.v !== false && order.userId && session.uid === order.userId) || !!admin;
 
   return ok({ order: isOwner ? orderView(order) : trackingView(order), full: !!isOwner });
 });

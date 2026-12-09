@@ -63,6 +63,6 @@ export const POST = handle(async (request: Request) => {
     await user.save();
   }
 
-  await setCustomerSession(String(user._id));
+  await setCustomerSession(String(user._id), true);
   return ok({ message: "Logged in successfully.", user: publicUser(user) });
 });

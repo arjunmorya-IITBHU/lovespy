@@ -2,10 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { getSiteInfo } from "@/lib/db";
 import { X, Sparkles, Phone, User, ShieldAlert, KeyRound, Mail } from "lucide-react";
 
 export default function LoginModal() {
-  const { isLoginModalOpen, closeLoginModal, sendOTP, verifyOTP } = useAuth();
+  const { isLoginModalOpen, closeLoginModal, sendOTP, verifyOTP, quickLogin } = useAuth();
+  // "simple" = name + number only (no code), set in Admin → Store Info & Contact.
+  const simpleLogin = getSiteInfo().login.mode === "simple";
 
   const [nameInput, setNameInput] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
@@ -66,6 +69,21 @@ export default function LoginModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (simpleLogin) {
+      setErrorMsg("");
+      if (!nameInput.trim()) return setErrorMsg("Please enter your name.");
+      if (!/^[6-9]\d{9}$/.test(phoneInput)) return setErrorMsg("Please enter a valid 10-digit mobile number.");
+      setLoading(true);
+      const res = await quickLogin({ name: nameInput.trim(), phone: phoneInput });
+      setLoading(false);
+      if (res.success) {
+        setNameInput("");
+        setPhoneInput("");
+      } else {
+        setErrorMsg(res.error || "Login failed.");
+      }
+      return;
+    }
     if (step === "details") {
       await requestCode();
       return;
@@ -120,7 +138,7 @@ export default function LoginModal() {
           <h3 className="font-display font-bold text-xl text-brand-charcoal">Identification Details</h3>
           <p className="text-xs text-brand-gray font-medium">
             {step === "details"
-              ? `Please enter your name and ${method === "phone" ? "phone number" : "email"} to continue`
+              ? `Please enter your name and ${simpleLogin || method === "phone" ? "phone number" : "email"} to continue`
               : `Enter the 6-digit code sent to ${targetLabel}`}
           </p>
         </div>
@@ -160,7 +178,7 @@ export default function LoginModal() {
           </div>
 
           {/* Choose how to get the code (only shown when both are set up) */}
-          {channels.sms && channels.email && (
+          {!simpleLogin && channels.sms && channels.email && (
             <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
               {(["phone", "email"] as const).map((m) => (
                 <button
@@ -176,7 +194,7 @@ export default function LoginModal() {
             </div>
           )}
 
-          {method === "phone" ? (
+          {simpleLogin || method === "phone" ? (
             <div className="space-y-1.5 flex flex-col">
               <label className="font-bold uppercase text-brand-gray tracking-wider">Mobile Phone Number *</label>
               <div className="relative">
@@ -246,7 +264,7 @@ export default function LoginModal() {
             disabled={loading}
             className="w-full py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all flex items-center justify-center gap-1.5 border-0 cursor-pointer disabled:opacity-50"
           >
-            {loading ? "Please wait..." : step === "details" ? "Send Verification Code" : "Verify & Continue"}
+            {loading ? "Please wait..." : simpleLogin ? "Continue" : step === "details" ? "Send Verification Code" : "Verify & Continue"}
           </button>
         </form>
       </div>

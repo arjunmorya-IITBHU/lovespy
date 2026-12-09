@@ -13,6 +13,10 @@ const ADMIN_MAX_AGE = 8 * 60 * 60; // 8 hours
 export interface CustomerSession {
   kind: "customer";
   uid: string;
+  /** true when the customer proved the number/email with a code; false for quick name + number login. */
+  v?: boolean;
+  /** Name typed at quick login (shown in this browser only). */
+  n?: string;
 }
 
 export interface AdminSession {
@@ -42,9 +46,10 @@ function verify<T>(token: string | undefined, kind: string): T | null {
   }
 }
 
-export async function setCustomerSession(uid: string) {
+export async function setCustomerSession(uid: string, verified = true, name = "") {
   const store = await cookies();
-  store.set(CUSTOMER_COOKIE, sign({ kind: "customer", uid }, CUSTOMER_MAX_AGE), cookieOptions(CUSTOMER_MAX_AGE));
+  const payload = verified ? { kind: "customer", uid, v: true } : { kind: "customer", uid, v: false, n: name.slice(0, 80) };
+  store.set(CUSTOMER_COOKIE, sign(payload, CUSTOMER_MAX_AGE), cookieOptions(CUSTOMER_MAX_AGE));
 }
 
 export async function setAdminSession(username: string) {

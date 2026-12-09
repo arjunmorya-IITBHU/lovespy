@@ -25,6 +25,8 @@ export interface SiteInfo {
   };
   footer: { about: string; copyright: string };
   policies: Record<PolicySlug, string>;
+  /** "simple" = name + mobile number, no code. "otp" = a 6-digit code is required. */
+  login: { mode: "simple" | "otp" };
   /** Extra charges, in rupees. Used by the site and by the server when it prices orders. */
   pricing: {
     photoPrice: number;
@@ -54,6 +56,7 @@ export const DEFAULT_SITE_INFO: SiteInfo = {
       "A premium, Gen-Z personalized gifting storefront designed to capture emotion. Design your custom boxes, personalize letters, print audio QR codes, and ship love worldwide.",
     copyright: "© 2026 LOVESPY Gifting. Designed for Gen-Z, built with emotion. Made in India.",
   },
+  login: { mode: "simple" },
   pricing: { photoPrice: 15, voiceQrPrice: 25, surprisePagePrice: 299, midnightCharge: 100 },
   policies: {
     delivery:
@@ -80,6 +83,7 @@ export function withSiteDefaults(v: any): SiteInfo {
     business: { ...d.business, ...(o.business || {}) },
     footer: { ...d.footer, ...(o.footer || {}) },
     policies: { ...d.policies, ...(o.policies || {}) },
+    login: { mode: o.login?.mode === "otp" ? "otp" : "simple" },
     pricing: Object.fromEntries(
       Object.entries(d.pricing).map(([k, def]) => {
         const n = Number(o.pricing?.[k]);
