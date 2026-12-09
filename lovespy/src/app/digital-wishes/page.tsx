@@ -6,7 +6,7 @@ import { useCart } from "@/context/CartContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Music, Image as ImageIcon, Heart, Gift, Play, Pause, ChevronRight, Check, User as UserIcon, Paperclip, Paintbrush, MailOpen, X, Mic, Eye, PlayCircle, ShieldCheck, Star } from "lucide-react";
 import Logo from "@/components/Logo";
-import { getShowcaseMedia, ShowcaseMedia } from "@/lib/db";
+import { getShowcaseMedia, ShowcaseMedia, getSiteInfo } from "@/lib/db";
 import { uploadFile, uploadFiles } from "@/lib/upload";
 
 export default function CustomSurprisePage() {
@@ -205,7 +205,7 @@ export default function CustomSurprisePage() {
     addToCart({
       id: `sp-${Date.now()}`,
       name: `Custom Surprise Page (${receiverName})`,
-      price: 299,
+      price: getSiteInfo().pricing.surprisePagePrice,
       qty: 1,
       type: "custom-surprise-page",
       image: "https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=500",
@@ -541,7 +541,7 @@ export default function CustomSurprisePage() {
                 <span className="bg-brand-pinkLight text-brand-pink text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">Surprise Gifting Package</span>
                 <h3 className="font-display font-bold text-lg text-brand-charcoal mt-1">Personalized Surprise Website</h3>
               </div>
-              <span className="font-display font-extrabold text-2xl text-brand-pink">₹299</span>
+              <span className="font-display font-extrabold text-2xl text-brand-pink">₹{getSiteInfo().pricing.surprisePagePrice}</span>
             </div>
 
             <div className="space-y-3 text-xs leading-relaxed text-slate-600 border-t border-b border-brand-pink/5 py-4">
@@ -580,7 +580,7 @@ export default function CustomSurprisePage() {
                 onClick={handleAddToCart}
                 className="w-full py-3.5 bg-gradient-to-r from-brand-pink to-brand-lavender text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Gift className="w-4 h-4" /> Add to Cart (₹299)
+                <Gift className="w-4 h-4" /> Add to Cart (₹{getSiteInfo().pricing.surprisePagePrice})
               </button>
             </div>
 

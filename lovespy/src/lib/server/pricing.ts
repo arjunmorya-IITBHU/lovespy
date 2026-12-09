@@ -1,16 +1,13 @@
 import "server-only";
 import type { ProductType, CouponItem } from "@/lib/db";
-import { getCatalog } from "./store";
+import { getCatalog, getStoreValue } from "./store";
+import { withSiteDefaults } from "@/lib/siteInfo";
 import { getPublicStoreSettings } from "@/lib/dbServer";
 import { HttpError, clampStr } from "./http";
 
 // All money is in whole rupees. Prices sent by the browser are NEVER trusted:
 // every line is re-priced here from the catalog stored in the database.
 
-export const PHOTO_PRICE = 15;
-export const VOICE_QR_PRICE = 25;
-export const SURPRISE_PAGE_PRICE = 299;
-export const MIDNIGHT_SURCHARGE = 100;
 const MAX_QTY_PER_LINE = 20;
 const MAX_LINES = 30;
 const MAX_PHOTOS = 10;
@@ -80,6 +77,12 @@ export async function priceCart(
   if (cart.length > MAX_LINES) throw new HttpError(400, "Too many items in the cart.");
 
   const { products, boxes, addons, coupons, hamperComponents } = await getCatalog();
+  const {
+    photoPrice: PHOTO_PRICE,
+    voiceQrPrice: VOICE_QR_PRICE,
+    surprisePagePrice: SURPRISE_PAGE_PRICE,
+    midnightCharge: MIDNIGHT_SURCHARGE,
+  } = withSiteDefaults(await getStoreValue("lovespy_site_info")).pricing;
   const productById = new Map(products.map((p) => [p.id, p]));
   const lines: PricedLine[] = [];
 

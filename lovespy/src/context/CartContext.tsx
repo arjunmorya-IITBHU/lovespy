@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { getAddons, getProducts, getEffectiveStock } from "@/lib/db";
+import { getAddons, getProducts, getEffectiveStock, getSiteInfo } from "@/lib/db";
 
 export interface CartItem {
   id: string;
@@ -304,8 +304,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     total += hamper.items.reduce((acc, item) => acc + item.price * item.qty, 0);
     const pers = hamper.personalization;
     const photoCount = (pers.photos || (pers.photoName ? [pers.photoName] : [])).length;
-    total += photoCount * 15;
-    if (pers.voiceQrAttached) total += 25;
+    const { photoPrice, voiceQrPrice } = getSiteInfo().pricing;
+    total += photoCount * photoPrice;
+    if (pers.voiceQrAttached) total += voiceQrPrice;
     
     // Dynamic addon calculation
     const addons = getAddons();
@@ -400,8 +401,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const pers = details?.personalization;
         if (pers) {
           const photoCount = (pers.photos || (pers.photoName ? [pers.photoName] : [])).length;
-          photoUpload += photoCount * 15 * item.qty;
-          if (pers.voiceQrAttached) voiceQr += 25 * item.qty;
+          photoUpload += photoCount * getSiteInfo().pricing.photoPrice * item.qty;
+          if (pers.voiceQrAttached) voiceQr += getSiteInfo().pricing.voiceQrPrice * item.qty;
           if (pers.decorations) {
             if (pers.decorations['ad-1']) fairyLights += 99 * item.qty;
             if (pers.decorations['ad-2']) flowers += 149 * item.qty;

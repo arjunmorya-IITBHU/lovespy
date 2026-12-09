@@ -1,5 +1,6 @@
 import "server-only";
 import mongoose from "mongoose";
+import dns from "dns";
 import SettingsModel from "@/models/Settings";
 import { defaultStoreSettings, StoreSettings } from "./db";
 import { HttpError } from "./server/http";
@@ -22,18 +23,35 @@ export async function dbConnect(): Promise<typeof mongoose> {
   if (!isDbConfigured()) {
     throw new HttpError(503, "The store database is not configured yet (MONGODB_URI).");
   }
-  if (!cached.promise) {
-    cached.promise = mongoose.connect(MONGODB_URI, {
+  const connect = () =>
+    mongoose.connect(MONGODB_URI, {
       bufferCommands: false,
       serverSelectionTimeoutMS: 8000,
       connectTimeoutMS: 8000,
     });
-  }
+  if (!cached.promise) cached.promise = connect();
   try {
     cached.conn = await cached.promise;
   } catch (e) {
     cached.promise = null;
-    console.error("[db] MongoDB connection failed:", (e as Error).message);
+    const msg = (e as Error).message || "";
+    // Some internet providers' DNS can't answer the lookup that "mongodb+srv://"
+    // links need (querySrv ECONNREFUSED / ETIMEOUT). Retry once using public DNS.
+    if (/querySrv|ENOTFOUND|ESERVFAIL|ETIMEOUT|ECONNREFUSED/.test(msg) && MONGODB_URI.startsWith("mongodb+srv://") && !(global as any).__lsDnsSwitched) {
+      (global as any).__lsDnsSwitched = true;
+      console.warn("[db] DNS lookup for MongoDB failed — retrying with Google/Cloudflare DNS.");
+      dns.setServers(["8.8.8.8", "1.1.1.1", "8.8.4.4", ...dns.getServers()]);
+      try {
+        cached.promise = connect();
+        cached.conn = await cached.promise;
+        return cached.conn;
+      } catch (e2) {
+        cached.promise = null;
+        console.error("[db] MongoDB connection failed:", (e2 as Error).message);
+        throw new HttpError(503, "The store database is temporarily unavailable.");
+      }
+    }
+    console.error("[db] MongoDB connection failed:", msg);
     throw new HttpError(503, "The store database is temporarily unavailable.");
   }
   return cached.conn;

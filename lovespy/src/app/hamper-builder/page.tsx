@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
-import { getHamperBoxes, getProducts, getAddons, getEffectiveStock, getThemes, WishTheme } from "@/lib/db";
+import { getHamperBoxes, getProducts, getAddons, getEffectiveStock, getThemes, WishTheme, getSiteInfo } from "@/lib/db";
 import { uploadFile, uploadFiles } from "@/lib/upload";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -129,8 +129,8 @@ export default function HamperBuilder() {
     const pers = customHamper.personalization;
     let cost = 0;
     const photoCount = (pers.photos || (pers.photoName ? [pers.photoName] : [])).length;
-    cost += photoCount * 15;
-    if (pers.voiceQrAttached) cost += 25;
+    cost += photoCount * getSiteInfo().pricing.photoPrice;
+    if (pers.voiceQrAttached) cost += getSiteInfo().pricing.voiceQrPrice;
     
     // Dynamic addon calculation
     const addons = getAddons();
@@ -665,7 +665,7 @@ export default function HamperBuilder() {
 
                 {/* Personalized Photo - Real File Picker */}
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-bold uppercase text-brand-gray tracking-wider">Personalized Photo (+₹15 each)</label>
+                  <label className="block text-[10px] font-bold uppercase text-brand-gray tracking-wider">Personalized Photo (+₹{getSiteInfo().pricing.photoPrice} each)</label>
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-3">
                       <input
@@ -695,7 +695,7 @@ export default function HamperBuilder() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-[10px] font-bold uppercase text-brand-gray tracking-wider">Voice Message QR (+₹25)</label>
+                  <label className="block text-[10px] font-bold uppercase text-brand-gray tracking-wider">Voice Message QR (+₹{getSiteInfo().pricing.voiceQrPrice})</label>
                   <div className="flex items-center gap-3">
                     <input
                       ref={audioInputRef}
@@ -888,8 +888,8 @@ export default function HamperBuilder() {
                       {customHamper.personalization.letter && <div className="flex justify-between"><span>Handwritten letter</span><span className="text-brand-pink">Attached</span></div>}
                       {customHamper.personalization.card && <div className="flex justify-between"><span>Greeting Card Text</span><span className="text-brand-pink truncate max-w-[120px]">{customHamper.personalization.card}</span></div>}
                       {customHamper.personalization.nameTag && <div className="flex justify-between"><span>Engraved Name Tag</span><span className="text-brand-pink">{customHamper.personalization.nameTag}</span></div>}
-                      {((customHamper.personalization.photos && customHamper.personalization.photos.length > 0) || customHamper.personalization.photoName) && <div className="flex justify-between"><span>Photo Upload (+₹15)</span><span>₹{(customHamper.personalization.photos || [customHamper.personalization.photoName]).length * 15}</span></div>}
-                      {customHamper.personalization.voiceQrAttached && <div className="flex justify-between"><span>Voice Message QR (+₹25)</span><span>₹25</span></div>}
+                      {((customHamper.personalization.photos && customHamper.personalization.photos.length > 0) || customHamper.personalization.photoName) && <div className="flex justify-between"><span>Photo Upload (+₹{getSiteInfo().pricing.photoPrice} each)</span><span>₹{(customHamper.personalization.photos || [customHamper.personalization.photoName]).length * getSiteInfo().pricing.photoPrice}</span></div>}
+                      {customHamper.personalization.voiceQrAttached && <div className="flex justify-between"><span>Voice Message QR (+₹25)</span><span>₹{getSiteInfo().pricing.voiceQrPrice}</span></div>}
                       {getAddons().filter(ad => customHamper.personalization.decorations[ad.id]).map((ad) => (
                         <div key={ad.id} className="flex justify-between">
                           <span>{ad.name}</span>

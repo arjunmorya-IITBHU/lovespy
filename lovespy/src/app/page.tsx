@@ -4,7 +4,7 @@ import React, { useRef, useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, ArrowRight, Heart, ShoppingCart, Star, Play, Award } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { getCategories, getProducts, Product, getEffectiveStock, getHeroSlides, HeroSlide, HeroSliderSettings, getHeroSliderSettings, getActiveHeroSlides, trackHeroView, trackHeroClick } from "@/lib/db";
+import { getCategories, getProducts, Product, getEffectiveStock, getHeroSlides, HeroSlide, HeroSliderSettings, getHeroSliderSettings, getActiveHeroSlides, trackHeroView, trackHeroClick, getSiteInfo } from "@/lib/db";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 
@@ -691,7 +691,7 @@ export default function Home() {
               href="/digital-wishes"
               className="px-6 py-3.5 bg-brand-pink text-white rounded-full font-bold text-xs hover:bg-brand-pink/90 hover:shadow-lg transition-all flex items-center justify-center gap-2"
             >
-              Order Surprise Page (₹299) <ArrowRight className="w-4 h-4" />
+              Order Surprise Page (₹{getSiteInfo().pricing.surprisePagePrice}) <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>

@@ -47,7 +47,33 @@ export default function SiteInfoPanel({ showToast }: { showToast?: (msg: string)
 
       <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
         <div className={cardClass}>
-          <h3 className={titleClass}>Announcement Bar (top of every page)</h3>
+          <h3 className={titleClass}>Prices & Charges (₹)</h3>
+          <p className="text-[10px] text-brand-gray -mt-2">Used everywhere on the site and when the server calculates the order total.</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {([
+              ["photoPrice", "Per Photo Print"],
+              ["voiceQrPrice", "Voice Message QR"],
+              ["surprisePagePrice", "Custom Surprise Page"],
+              ["midnightCharge", "Midnight Delivery Extra"],
+            ] as const).map(([key, label]) => (
+              <div key={key} className="space-y-1">
+                <label className={labelClass}>{label}</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={info.pricing[key]}
+                  onChange={(e) => set("pricing", key, Math.max(0, Number(e.target.value) || 0))}
+                  className={inputClass}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-brand-gray">Delivery charge and free-shipping limit are in &quot;Delivery &amp; Shiprocket Settings&quot;.</p>
+        </div>
+
+        <div className={cardClass}>
+          <h3 className={titleClass}>Top Banner (top of every page)</h3>
+          <p className="text-[10px] text-brand-gray -mt-2">The banner scrolls through your offers from the &quot;Scrolling Offers Banner&quot; tab. If no offer is switched on, it shows the text below instead.</p>
           <div className="flex items-center gap-2.5">
             <input
               type="checkbox"
@@ -56,9 +82,9 @@ export default function SiteInfoPanel({ showToast }: { showToast?: (msg: string)
               onChange={(e) => set("announcement", "enabled", e.target.checked)}
               className="rounded text-brand-pink focus:ring-brand-pink"
             />
-            <label htmlFor="announce-enabled" className="text-xs font-semibold text-brand-charcoal">Show announcement bar</label>
+            <label htmlFor="announce-enabled" className="text-xs font-semibold text-brand-charcoal">Show top banner</label>
           </div>
-          <input value={info.announcement.text} onChange={(e) => set("announcement", "text", e.target.value)} className={inputClass} placeholder="E.g. 💖 Free shipping above ₹2,999!" />
+          <input value={info.announcement.text} onChange={(e) => set("announcement", "text", e.target.value)} className={inputClass} placeholder="Text shown when no offers are switched on" />
         </div>
 
         <div className={cardClass}>

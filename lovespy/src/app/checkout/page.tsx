@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { rememberOrder } from "@/lib/orderAccess";
+import { getSiteInfo } from "@/lib/db";
 import {
   MapPin,
   Truck,
@@ -196,7 +197,7 @@ export default function CheckoutPage() {
 
   // Adjust shipping for midnight delivery slot
   if (deliveryType === "midnight") {
-    shipping += 100;
+    shipping += getSiteInfo().pricing.midnightCharge;
   }
 
   let discount = 0;

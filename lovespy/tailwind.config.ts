@@ -33,8 +33,13 @@ const config: Config = {
         "float-slow": "float 4s ease-in-out infinite",
         "pulse-soft": "pulseSoft 3s ease-in-out infinite",
         "spin-slow": "spin 20s linear infinite",
+        marquee: "marquee 30s linear infinite",
       },
       keyframes: {
+        marquee: {
+          "0%": { transform: "translateX(0)" },
+          "100%": { transform: "translateX(-50%)" },
+        },
         float: {
           "0%, 100%": { transform: "translateY(0px) rotate(0deg)" },
           "50%": { transform: "translateY(-8px) rotate(1deg)" },

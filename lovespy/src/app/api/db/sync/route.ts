@@ -10,7 +10,7 @@ function cleanSiteInfo(v: any) {
   const info: any = withSiteDefaults(v);
   for (const section of Object.keys(info)) {
     for (const [k, val] of Object.entries(info[section])) {
-      if (typeof val === "boolean") continue;
+      if (typeof val === "boolean" || typeof val === "number") continue;
       info[section][k] = typeof val === "string" ? val.slice(0, section === "policies" ? 20000 : 1000) : "";
     }
   }

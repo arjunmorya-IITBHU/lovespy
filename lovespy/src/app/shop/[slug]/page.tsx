@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getProducts, Product, getEffectiveStock, getReviews, submitReview, ProductReview } from "@/lib/db";
+import { getProducts, Product, getEffectiveStock, getReviews, submitReview, ProductReview, getSiteInfo } from "@/lib/db";
 import { uploadFile, uploadFiles } from "@/lib/upload";
 import { useCart } from "@/context/CartContext";
 import { Star, Check, ShoppingCart, Heart, CheckCircle, Info, ArrowLeft, Award, MessageSquare } from "lucide-react";
@@ -46,8 +46,7 @@ export default function ProductDetail() {
     : (product.rating || 4.8).toString();
 
   // Customization cost calculation
-  const photoPrice = 15;
-  const voiceQrPrice = 25;
+  const { photoPrice, voiceQrPrice } = getSiteInfo().pricing;
   const customizationCost = (!product.is_hamper_item ? (photos.length * photoPrice) + (voiceQrAttached ? voiceQrPrice : 0) : 0);
   const finalPrice = product.price + customizationCost;
 
@@ -245,7 +244,7 @@ export default function ProductDetail() {
                 {/* Polaroid Photos */}
                 <div>
                   <label className="block text-[9px] font-bold text-brand-gray uppercase mb-1">
-                    Upload Polaroid Photos (₹15 / photo)
+                    Upload Polaroid Photos (₹{photoPrice} / photo)
                   </label>
                   <input
                     type="file"
@@ -276,7 +275,7 @@ export default function ProductDetail() {
                 <div className="p-3 bg-white rounded-xl border border-brand-pink/10 space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="block text-xs font-bold text-brand-charcoal">Voice Message QR Sticker (+₹25)</span>
+                      <span className="block text-xs font-bold text-brand-charcoal">Voice Message QR Sticker (+₹{voiceQrPrice})</span>
                       <span className="block text-[9px] text-brand-gray">Generate a custom QR sticker on your box. No duration limit.</span>
                     </div>
                     <button
@@ -315,14 +314,14 @@ export default function ProductDetail() {
                   </div>
                   {photos.length > 0 && (
                     <div className="flex justify-between">
-                      <span>Polaroid Prints ({photos.length} x ₹15):</span>
-                      <span className="font-semibold text-brand-charcoal">₹{photos.length * 15}</span>
+                      <span>Polaroid Prints ({photos.length} x ₹{photoPrice}):</span>
+                      <span className="font-semibold text-brand-charcoal">₹{photos.length * photoPrice}</span>
                     </div>
                   )}
                   {voiceQrAttached && (
                     <div className="flex justify-between">
                       <span>Voice Message QR Sticker:</span>
-                      <span className="font-semibold text-brand-charcoal">₹25</span>
+                      <span className="font-semibold text-brand-charcoal">₹{voiceQrPrice}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs font-bold text-brand-pink pt-1 border-t border-dashed border-brand-pink/10">

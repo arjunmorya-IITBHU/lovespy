@@ -25,6 +25,13 @@ export interface SiteInfo {
   };
   footer: { about: string; copyright: string };
   policies: Record<PolicySlug, string>;
+  /** Extra charges, in rupees. Used by the site and by the server when it prices orders. */
+  pricing: {
+    photoPrice: number;
+    voiceQrPrice: number;
+    surprisePagePrice: number;
+    midnightCharge: number;
+  };
 }
 
 export const POLICY_PAGES = [
@@ -47,6 +54,7 @@ export const DEFAULT_SITE_INFO: SiteInfo = {
       "A premium, Gen-Z personalized gifting storefront designed to capture emotion. Design your custom boxes, personalize letters, print audio QR codes, and ship love worldwide.",
     copyright: "© 2026 LOVESPY Gifting. Designed for Gen-Z, built with emotion. Made in India.",
   },
+  pricing: { photoPrice: 15, voiceQrPrice: 25, surprisePagePrice: 299, midnightCharge: 100 },
   policies: {
     delivery:
       "Standard delivery: 3–5 working days across India.\nExpress delivery: 1–2 working days in selected cities.\nMidnight delivery: available in selected cities for an extra charge, delivered between 11 PM and 12:30 AM.\n\nPersonalised and custom hampers may need 1–2 extra days to prepare. You will get tracking details as soon as your order ships.",
@@ -72,6 +80,12 @@ export function withSiteDefaults(v: any): SiteInfo {
     business: { ...d.business, ...(o.business || {}) },
     footer: { ...d.footer, ...(o.footer || {}) },
     policies: { ...d.policies, ...(o.policies || {}) },
+    pricing: Object.fromEntries(
+      Object.entries(d.pricing).map(([k, def]) => {
+        const n = Number(o.pricing?.[k]);
+        return [k, Number.isFinite(n) && n >= 0 ? Math.round(n) : def];
+      })
+    ) as SiteInfo["pricing"],
   };
 }
 
