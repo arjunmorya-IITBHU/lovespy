@@ -15,7 +15,7 @@ export const safeEqual = (a: string, b: string) => {
 };
 
 /** Send the OTP by SMS (Twilio) or email (SMTP). In development without a provider it is printed to the server console. */
-export async function deliverOtp(target: { phone?: string; email?: string }, code: string) {
+export async function deliverOtp(target: { phone?: string; email?: string }, code: string): Promise<"sms" | "email" | "console"> {
   const settings = await getStoreSettings();
   const text = `Your Lovespy verification code is ${code}. It is valid for 5 minutes. Do not share it with anyone.`;
 
@@ -36,14 +36,15 @@ export async function deliverOtp(target: { phone?: string; email?: string }, cod
         console.error("[otp] Twilio error:", res.status, await res.text().catch(() => ""));
         throw new HttpError(502, "We couldn't send the SMS right now. Please try again shortly.");
       }
-      return;
+      return "sms";
     }
   } else if (target.email) {
     const host = process.env.SMTP_HOST || settings.smtpHost;
     const user = process.env.SMTP_USER || settings.smtpUser;
     const pass = process.env.SMTP_PASS || settings.smtpPass;
     const port = Number(process.env.SMTP_PORT || settings.smtpPort || 587);
-    const from = process.env.SMTP_FROM || settings.smtpFrom || "no-reply@lovespy.in";
+    // Gmail only sends "from" your own Gmail address, so default to the login user.
+    const from = process.env.SMTP_FROM || settings.smtpFrom || user;
     if (host && user && pass) {
       const transporter = nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } });
       await transporter.sendMail({
@@ -59,7 +60,7 @@ export async function deliverOtp(target: { phone?: string; email?: string }, cod
         console.error("[otp] SMTP error:", e?.message);
         throw new HttpError(502, "We couldn't send the email right now. Please try again shortly.");
       });
-      return;
+      return "email";
     }
   }
 
@@ -67,4 +68,18 @@ export async function deliverOtp(target: { phone?: string; email?: string }, cod
     throw new HttpError(503, "Login codes can't be sent yet: the SMS/email provider is not set up.");
   }
   console.log(`\n[OTP — development only] ${target.phone || target.email}: ${code}\n`);
+  return "console";
+}
+
+/** Which ways of sending login codes are set up. In development both work (codes print in the terminal). */
+export async function getOtpChannels(): Promise<{ sms: boolean; email: boolean }> {
+  const s: any = await getStoreSettings().catch(() => ({}));
+  const sms = !!((process.env.TWILIO_ACCOUNT_SID || s.twilioAccountSid) &&
+    (process.env.TWILIO_AUTH_TOKEN || s.twilioAuthToken) &&
+    (process.env.TWILIO_FROM_NUMBER || s.twilioFromNumber));
+  const email = !!((process.env.SMTP_HOST || s.smtpHost) &&
+    (process.env.SMTP_USER || s.smtpUser) &&
+    (process.env.SMTP_PASS || s.smtpPass));
+  if (!isProduction) return { sms: true, email: true };
+  return { sms, email };
 }

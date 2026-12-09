@@ -1,14 +1,34 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { X, Sparkles, Phone, User, ShieldAlert, KeyRound } from "lucide-react";
+import { X, Sparkles, Phone, User, ShieldAlert, KeyRound, Mail } from "lucide-react";
 
 export default function LoginModal() {
   const { isLoginModalOpen, closeLoginModal, sendOTP, verifyOTP } = useAuth();
 
   const [nameInput, setNameInput] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
+  const [emailInput, setEmailInput] = useState("");
+  // Which ways of sending the code are set up (SMS costs money; email via Gmail is free).
+  const [channels, setChannels] = useState<{ sms: boolean; email: boolean }>({ sms: true, email: false });
+  const [method, setMethod] = useState<"phone" | "email">("phone");
+
+  useEffect(() => {
+    if (!isLoginModalOpen) return;
+    fetch("/api/auth/otp/channels")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.success) return;
+        setChannels(d.channels);
+        if (!d.channels.sms && d.channels.email) setMethod("email");
+        if (d.channels.sms && !d.channels.email) setMethod("phone");
+      })
+      .catch(() => {});
+  }, [isLoginModalOpen]);
+
+  const target = method === "phone" ? { phone: phoneInput } : { email: emailInput.trim().toLowerCase() };
+  const targetLabel = method === "phone" ? `+91 ${phoneInput}` : emailInput.trim();
   const [otpInput, setOtpInput] = useState("");
   const [step, setStep] = useState<"details" | "otp">("details");
   const [infoMsg, setInfoMsg] = useState("");
@@ -24,12 +44,16 @@ export default function LoginModal() {
       setErrorMsg("Please enter your name.");
       return;
     }
-    if (phoneInput.length !== 10) {
+    if (method === "phone" && phoneInput.length !== 10) {
       setErrorMsg("Please enter a valid 10-digit mobile number.");
       return;
     }
+    if (method === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailInput.trim())) {
+      setErrorMsg("Please enter a valid email address.");
+      return;
+    }
     setLoading(true);
-    const res = await sendOTP({ phone: phoneInput });
+    const res = await sendOTP(target);
     setLoading(false);
     if (res.success) {
       setStep("otp");
@@ -52,11 +76,12 @@ export default function LoginModal() {
       return;
     }
     setLoading(true);
-    const res = await verifyOTP({ phone: phoneInput, otp: otpInput, name: nameInput.trim() });
+    const res = await verifyOTP({ ...target, otp: otpInput, name: nameInput.trim() });
     setLoading(false);
     if (res.success) {
       setNameInput("");
       setPhoneInput("");
+      setEmailInput("");
       setOtpInput("");
       setStep("details");
       setInfoMsg("");
@@ -68,6 +93,7 @@ export default function LoginModal() {
   const handleClose = () => {
     setNameInput("");
     setPhoneInput("");
+    setEmailInput("");
     setOtpInput("");
     setStep("details");
     setErrorMsg("");
@@ -93,7 +119,9 @@ export default function LoginModal() {
           </div>
           <h3 className="font-display font-bold text-xl text-brand-charcoal">Identification Details</h3>
           <p className="text-xs text-brand-gray font-medium">
-            {step === "details" ? "Please enter your name and phone number to continue" : `Enter the 6-digit code sent to +91 ${phoneInput}`}
+            {step === "details"
+              ? `Please enter your name and ${method === "phone" ? "phone number" : "email"} to continue`
+              : `Enter the 6-digit code sent to ${targetLabel}`}
           </p>
         </div>
 
@@ -131,22 +159,55 @@ export default function LoginModal() {
             </div>
           </div>
 
-          {/* Mobile Number */}
-          <div className="space-y-1.5 flex flex-col">
-            <label className="font-bold uppercase text-brand-gray tracking-wider">Mobile Phone Number *</label>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-brand-charcoal">+91</span>
-              <input
-                type="tel"
-                required
-                maxLength={10}
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, ""))}
-                placeholder="Enter 10-digit number"
-                className="w-full pl-12 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold"
-              />
+          {/* Choose how to get the code (only shown when both are set up) */}
+          {channels.sms && channels.email && (
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+              {(["phone", "email"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => { setMethod(m); setErrorMsg(""); }}
+                  className={`py-2 rounded-lg text-[11px] font-bold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5 ${method === m ? "bg-white text-brand-pink shadow-sm" : "bg-transparent text-brand-gray"}`}
+                >
+                  {m === "phone" ? <Phone className="w-3.5 h-3.5" /> : <Mail className="w-3.5 h-3.5" />}
+                  {m === "phone" ? "Mobile" : "Email"}
+                </button>
+              ))}
             </div>
-          </div>
+          )}
+
+          {method === "phone" ? (
+            <div className="space-y-1.5 flex flex-col">
+              <label className="font-bold uppercase text-brand-gray tracking-wider">Mobile Phone Number *</label>
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-brand-charcoal">+91</span>
+                <input
+                  type="tel"
+                  required
+                  maxLength={10}
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Enter 10-digit number"
+                  className="w-full pl-12 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1.5 flex flex-col">
+              <label className="font-bold uppercase text-brand-gray tracking-wider">Email Address *</label>
+              <div className="relative">
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border bg-slate-50 focus:outline-none focus:bg-white focus:border-brand-pink font-semibold"
+                />
+              </div>
+            </div>
+          )}
 
             </>
           )}

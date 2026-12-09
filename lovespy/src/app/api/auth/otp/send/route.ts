@@ -39,8 +39,9 @@ export const POST = handle(async (request: Request) => {
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
 
+  let via: string;
   try {
-    await deliverOtp(phone ? { phone } : { email }, code);
+    via = await deliverOtp(phone ? { phone } : { email }, code);
   } catch (e) {
     await OtpModel.deleteMany({ identifier });
     throw e;
@@ -48,6 +49,6 @@ export const POST = handle(async (request: Request) => {
 
   return ok({
     message: phone ? "We've sent a 6-digit code to your mobile number." : "We've sent a 6-digit code to your email.",
-    ...(isProduction ? {} : { devHint: "Development mode: the code is printed in the server terminal." }),
+    ...(via === "console" && !isProduction ? { devHint: "Development mode: the code is printed in the server terminal." } : {}),
   });
 });

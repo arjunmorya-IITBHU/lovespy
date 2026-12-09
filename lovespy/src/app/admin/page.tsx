@@ -2541,6 +2541,7 @@ export default function AdminDashboard() {
               {/* Twilio SMS gateway card */}
               <div className="glass-card p-6 rounded-3xl border border-brand-pink/10 bg-white space-y-4">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-brand-pink">Twilio SMS Gateway API</h3>
+                <p className="text-[10px] text-brand-gray">Sends login codes by SMS (paid per message). Leave empty to use free email codes only.</p>
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-extrabold uppercase text-brand-gray tracking-wider">Twilio Account SID</label>
@@ -2578,6 +2579,10 @@ export default function AdminDashboard() {
               {/* SMTP Gateway card */}
               <div className="glass-card p-6 rounded-3xl border border-brand-pink/10 bg-white space-y-4">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-brand-pink">SMTP Transactional Email Gateway</h3>
+                <p className="text-[10px] text-brand-gray leading-relaxed">
+                  Sends free login codes by email. For Gmail: Host <b>smtp.gmail.com</b>, Port <b>587</b>, Username = your Gmail address,
+                  Password = a 16-character <b>App Password</b> (Google Account → Security → 2-Step Verification → App passwords), From = your Gmail address. About 500 emails a day are free.
+                </p>
                 <div className="space-y-4">
                   <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-2 space-y-1">

@@ -68,7 +68,7 @@ export default function Dashboard() {
       .catch((err) => console.error("Failed to load orders:", err));
     if (user) {
       setProfileName(user.name || "");
-      setProfilePhone(user.phone || "");
+      setProfilePhone(user.phone ? user.phone : user.email || "");
     }
   }, [user, authReady]);
 
