@@ -461,6 +461,8 @@ export interface HeroSlide {
   backgroundColor: string;
   rightImage?: string;
   rightImageMobile?: string;
+  /** Size of the small photo box shown to the right of the text. */
+  rightImageSize?: "small" | "medium" | "large";
 }
 
 export interface HeroSliderSettings {
@@ -500,6 +502,10 @@ export interface SeasonalCampaign {
   slug: string;
   isEnabled: boolean;
   bannerImage: string;
+  /** Short line shown under the name on the homepage card and collection page. */
+  tagline?: string;
+  /** Products picked by the admin for this collection. */
+  productIds?: string[];
 }
 
 export interface ShowcaseMedia {
@@ -639,8 +645,28 @@ const reportSaveError = (key: string, message: string) => {
   }
 };
 
-const postJson = (url: string, body: unknown, key: string) =>
-  fetch(url, {
+// ---- Save status (shown in the admin panel: "Saving…" / "Saved to live website") ----
+export type SaveStatus = "idle" | "saving" | "saved" | "error";
+let activeSaves = 0;
+let lastSaveFailed = false;
+const saveListeners = new Set<(s: SaveStatus) => void>();
+const emitSaveStatus = () => {
+  const status: SaveStatus = activeSaves > 0 ? "saving" : lastSaveFailed ? "error" : "saved";
+  saveListeners.forEach((fn) => fn(status));
+};
+/** Subscribe to save progress. Returns an unsubscribe function. */
+export const onSaveStatus = (fn: (s: SaveStatus) => void) => {
+  saveListeners.add(fn);
+  return () => {
+    saveListeners.delete(fn);
+  };
+};
+
+const postJson = (url: string, body: unknown, key: string): Promise<void> => {
+  activeSaves++;
+  lastSaveFailed = false;
+  emitSaveStatus();
+  return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
@@ -648,9 +674,46 @@ const postJson = (url: string, body: unknown, key: string) =>
   })
     .then(async (res) => {
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) reportSaveError(key, data.error || `Server error (${res.status})`);
+      if (!res.ok || !data.success) {
+        lastSaveFailed = true;
+        reportSaveError(key, data.error || `Server error (${res.status})`);
+      }
     })
-    .catch((err) => reportSaveError(key, err?.message || "Network error"));
+    .catch((err) => {
+      lastSaveFailed = true;
+      reportSaveError(key, err?.message || "Network error");
+    })
+    .finally(() => {
+      activeSaves--;
+      emitSaveStatus();
+    });
+};
+
+// Whole-value saves are sent one at a time per key, and only the newest waiting value is
+// sent next. This stops an older save from arriving last and overwriting a newer one
+// (e.g. when typing quickly) and avoids flooding the server.
+const savesInFlight: Record<string, boolean> = {};
+const queuedSaves: Record<string, any> = {};
+const postLatest = (key: string, body: any) => {
+  const waiting = queuedSaves[key];
+  if (waiting && waiting.stockBaseline && body.stockBaseline) {
+    // Keep the oldest baseline so stock changes in skipped saves aren't lost.
+    body = { ...body, stockBaseline: waiting.stockBaseline };
+  }
+  queuedSaves[key] = body;
+  if (savesInFlight[key]) return;
+  const runNext = () => {
+    const next = queuedSaves[key];
+    if (!next) {
+      savesInFlight[key] = false;
+      return;
+    }
+    delete queuedSaves[key];
+    savesInFlight[key] = true;
+    postJson("/api/db/sync", next, key).finally(runNext);
+  };
+  runNext();
+};
 
 const snapshotCollection = (key: string, list: any[]) => {
   collectionSnapshots[key] = new Map((list || []).map((item: any) => [String(item.id), JSON.stringify(item)]));
@@ -687,10 +750,10 @@ const saveToStorage = (key: string, data: any) => {
     // any sales that happened meanwhile (it applies only the admin's change).
     const stockBaseline = productStockBaseline;
     productStockBaseline = stockMap(data);
-    postJson("/api/db/sync", { key, value: data, stockBaseline }, key);
+    postLatest(key, { key, value: data, stockBaseline });
     return;
   }
-  postJson("/api/db/sync", { key, value: data }, key);
+  postLatest(key, { key, value: data });
 };
 
 const stockMap = (list: any[]): Record<string, number> =>
@@ -954,6 +1017,19 @@ export const getSeasonalCampaigns = (): SeasonalCampaign[] => seasonalCampaignsM
 export const setSeasonalCampaigns = (newCampaigns: SeasonalCampaign[]) => {
   seasonalCampaignsMock = newCampaigns;
   saveToStorage("lovespy_campaigns", newCampaigns);
+};
+
+/** Products shown in a seasonal collection: the ones the admin picked, plus any tagged with its slug or name. */
+export const getCampaignProducts = (campaign: SeasonalCampaign): Product[] => {
+  const picked = new Set((campaign.productIds || []).map(String));
+  const slug = (campaign.slug || "").toLowerCase();
+  const name = (campaign.name || "").toLowerCase();
+  return getProducts().filter((p) => {
+    if (p.status === "draft") return false;
+    if (picked.has(String(p.id))) return true;
+    const tags = (p.tags || []).map((t) => String(t).toLowerCase());
+    return (!!slug && tags.includes(slug)) || (!!name && tags.includes(name));
+  });
 };
 
 export const getShowcaseMedia = (): ShowcaseMedia[] => showcaseMediaMock;

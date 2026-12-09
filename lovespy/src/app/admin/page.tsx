@@ -21,8 +21,6 @@ import {
   setHamperComponents,
   getOffers,
   setOffers,
-  getHeroBanner,
-  setHeroBanner,
   getSeasonalCampaigns,
   setSeasonalCampaigns,
   getShowcaseMedia,
@@ -43,7 +41,7 @@ import {
   Order as OrderType,
   SurpriseOrderType,
   OfferItem,
-  HeroSettings, HeroSlide, getHeroSlides, setHeroSlides, HeroSliderSettings, getHeroSliderSettings, setHeroSliderSettings,
+  HeroSlide, getHeroSlides, setHeroSlides, HeroSliderSettings, getHeroSliderSettings, setHeroSliderSettings,
   SeasonalCampaign,
   ShowcaseMedia,
   AddonItem,
@@ -84,6 +82,9 @@ import {
 } from "lucide-react";
 import Logo from "@/components/Logo";
 import { UploadingReader } from "@/lib/upload";
+import MediaUpload from "@/components/admin/MediaUpload";
+import SaveStatusPill from "@/components/admin/SaveStatusPill";
+import { heroSideImageClass } from "@/components/heroSideImage";
 import SiteInfoPanel from "@/components/admin/SiteInfoPanel";
 import InboxPanel from "@/components/admin/InboxPanel";
 import OrderMedia, { downloadUrl } from "@/components/admin/OrderMedia";
@@ -148,11 +149,15 @@ export default function AdminDashboard() {
   const [surpriseOrdersList, setSurpriseOrdersList] = useState<SurpriseOrderType[]>(getSurpriseOrders());
   const [offersList, setOffersList] = useState<OfferItem[]>(getOffers());
   const [reviewsList, setReviewsList] = useState<ProductReview[]>(getReviews());
-  const [heroSettings, setHeroSettings] = useState<HeroSettings>(getHeroBanner());
   const [heroSlides, setHeroSlidesState] = useState<HeroSlide[]>(getHeroSlides());
   const [editingSlide, setEditingSlide] = useState<HeroSlide | null>(null);
+  const [slideUploads, setSlideUploads] = useState(0);
+  const trackSlideUpload = (busy: boolean) => setSlideUploads((n) => Math.max(0, n + (busy ? 1 : -1)));
+  const setSlideField = (field: keyof HeroSlide, value: any) =>
+    setEditingSlide((prev) => (prev ? ({ ...prev, [field]: value } as HeroSlide) : prev));
   const [sliderSettings, setSliderSettings] = useState<HeroSliderSettings | null>(null);
   const [previewSlide, setPreviewSlide] = useState<HeroSlide | null>(null);
+  const [inventoryDirty, setInventoryDirty] = useState(false);
   const [productModalTab, setProductModalTab] = useState<"basic" | "media" | "pricing" | "inventory" | "details" | "reviews" | "seo" | "visibility">("basic");
   const [editingManualReviewId, setEditingManualReviewId] = useState<string | null>(null);
   
@@ -490,7 +495,7 @@ export default function AdminDashboard() {
   const handleAddHeroSlide = () => {
     const newSlide: HeroSlide = {
       id: `slide-${Date.now()}`,
-      title: "New Seasonal Banner",
+      title: "New Banner Title",
       subtitle: "Offer details or celebratory campaign tagline",
       description: "",
       desktopImage: "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=800",
@@ -505,7 +510,7 @@ export default function AdminDashboard() {
       endTime: "",
       timezone: "local",
       campaignType: "None",
-      priority: 1,
+      priority: heroSlides.reduce((m, s) => Math.max(m, s.priority || 0), 0) + 1,
       showDesktop: true,
       showMobile: true,
       showTablet: true,
@@ -526,11 +531,11 @@ export default function AdminDashboard() {
       backgroundType: "image",
       backgroundColor: "#1e1e1e",
       rightImage: "",
-      rightImageMobile: ""
+      rightImageMobile: "",
+      rightImageSize: "medium"
     };
-    const updated = [...heroSlides, newSlide];
-    setHeroSlidesState(updated);
-    setHeroSlides(updated);
+    // Opens the editor; the slide is added to the website when you press Save.
+    setEditingSlide(newSlide);
   };
 
   const handleUpdateSlideToggle = (id: string) => {
@@ -584,14 +589,19 @@ export default function AdminDashboard() {
       });
     }
 
+    if (slideUploads > 0) {
+      showToast("Please wait — a file is still uploading.");
+      return;
+    }
     const updatedSlide: HeroSlide = {
       ...editingSlide,
       title: formData.get("title") as string,
       subtitle: formData.get("subtitle") as string,
       description: formData.get("description") as string,
-      desktopImage: formData.get("image") as string,
-      mobileImage: formData.get("mobileImage") as string,
-      video: formData.get("video") as string,
+      // Photos and videos come from the upload boxes (kept in the editor state).
+      desktopImage: editingSlide.desktopImage || "",
+      mobileImage: editingSlide.mobileImage || "",
+      video: editingSlide.video || "",
       ctas,
       campaignType: formData.get("campaignType") as string,
       startDate: formData.get("startDate") as string,
@@ -605,7 +615,7 @@ export default function AdminDashboard() {
       showForLoggedIn: formData.get("showForLoggedIn") === "on",
       showForGuests: formData.get("showForGuests") === "on",
       overlayColor: formData.get("overlayColor") as string,
-      overlayOpacity: parseFloat(formData.get("overlayOpacity") as string || "0.3"),
+      overlayOpacity: Math.min(1, Math.max(0, parseFloat((formData.get("overlayOpacity") as string) || "0.3") || 0)),
       textAlignment: formData.get("textAlignment") as "left" | "center" | "right",
       textColor: formData.get("textColor") as string,
       contentPosition: formData.get("contentPosition") as "left" | "center" | "right",
@@ -613,17 +623,21 @@ export default function AdminDashboard() {
       status: formData.get("status") as "published" | "draft" | "publish-later",
       offerText: formData.get("offerText") as string,
       badgeLabel: formData.get("badgeLabel") as string,
-      backgroundType: formData.get("backgroundType") as "image" | "video" | "color",
+      backgroundType: editingSlide.backgroundType || "image",
       backgroundColor: formData.get("backgroundColor") as string,
-      rightImage: formData.get("rightImage") as string,
-      rightImageMobile: formData.get("rightImageMobile") as string,
+      rightImage: editingSlide.rightImage || "",
+      rightImageMobile: editingSlide.rightImageMobile || "",
+      rightImageSize: (formData.get("rightImageSize") as "small" | "medium" | "large") || "medium",
     };
 
-    const updated = heroSlides.map(s => s.id === editingSlide.id ? updatedSlide : s);
+    const exists = heroSlides.some(s => s.id === editingSlide.id);
+    const updated = exists
+      ? heroSlides.map(s => s.id === editingSlide.id ? updatedSlide : s)
+      : [...heroSlides, updatedSlide];
     setHeroSlidesState(updated);
     setHeroSlides(updated);
     setEditingSlide(null);
-    alert("Slide updated successfully!");
+    showToast(exists ? "Slide saved — it's updated on your website." : "New slide added to your website.");
   };
 
   const handlePreviewSlideTrigger = (form: HTMLFormElement) => {
@@ -657,9 +671,9 @@ export default function AdminDashboard() {
       title: formData.get("title") as string,
       subtitle: formData.get("subtitle") as string,
       description: formData.get("description") as string,
-      desktopImage: formData.get("image") as string,
-      mobileImage: formData.get("mobileImage") as string,
-      video: formData.get("video") as string,
+      desktopImage: editingSlide?.desktopImage || "",
+      mobileImage: editingSlide?.mobileImage || "",
+      video: editingSlide?.video || "",
       ctas,
       campaignType: formData.get("campaignType") as string,
       startDate: "",
@@ -674,7 +688,7 @@ export default function AdminDashboard() {
       showForLoggedIn: true,
       showForGuests: true,
       overlayColor: formData.get("overlayColor") as string,
-      overlayOpacity: parseFloat(formData.get("overlayOpacity") as string || "0.3"),
+      overlayOpacity: Math.min(1, Math.max(0, parseFloat((formData.get("overlayOpacity") as string) || "0.3") || 0)),
       textAlignment: formData.get("textAlignment") as "left" | "center" | "right",
       textColor: formData.get("textColor") as string,
       contentPosition: formData.get("contentPosition") as "left" | "center" | "right",
@@ -685,10 +699,11 @@ export default function AdminDashboard() {
       clicks: 0,
       offerText: formData.get("offerText") as string,
       badgeLabel: formData.get("badgeLabel") as string,
-      backgroundType: formData.get("backgroundType") as "image" | "video" | "color",
+      backgroundType: editingSlide?.backgroundType || "image",
       backgroundColor: formData.get("backgroundColor") as string,
-      rightImage: formData.get("rightImage") as string,
-      rightImageMobile: formData.get("rightImageMobile") as string,
+      rightImage: editingSlide?.rightImage || "",
+      rightImageMobile: editingSlide?.rightImageMobile || "",
+      rightImageSize: (formData.get("rightImageSize") as "small" | "medium" | "large") || "medium",
     };
     setPreviewSlide(tempSlide);
   };
@@ -744,47 +759,66 @@ export default function AdminDashboard() {
     });
   };
 
-  const handleSaveHero = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    const updated: HeroSettings = {
-      title: formData.get("title") as string,
-      subtitle: formData.get("subtitle") as string,
-      image: formData.get("image") as string,
-      video: formData.get("video") as string,
-      ctaText: formData.get("ctaText") as string,
-      ctaLink: formData.get("ctaLink") as string
-    };
-    setHeroSettings(updated);
-    setHeroBanner(updated);
-    alert("Homepage Hero settings updated successfully!");
-  };
 
-  // 3. Seasonal campaigns CRUD
+  // 3. Seasonal collections. Changes save automatically shortly after you stop typing,
+  // so the website always gets the latest version (not one save per key press).
+  const campaignSaveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistCampaigns = (list: SeasonalCampaign[], immediate = false) => {
+    setCampaignsList(list);
+    if (campaignSaveTimer.current) clearTimeout(campaignSaveTimer.current);
+    if (immediate) {
+      setSeasonalCampaigns(list);
+      return;
+    }
+    campaignSaveTimer.current = setTimeout(() => setSeasonalCampaigns(list), 700);
+  };
+  const toSlug = (v: string) =>
+    v.toLowerCase().trim().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const [campaignProductSearch, setCampaignProductSearch] = useState<Record<string, string>>({});
+  const [campaignUploads, setCampaignUploads] = useState(0);
+
   const handleAddCampaign = () => {
+    let slug = "new-collection";
+    let n = 2;
+    while (campaignsList.some((c) => c.slug === slug)) slug = `new-collection-${n++}`;
     const newC: SeasonalCampaign = {
       id: `sc-${Date.now()}`,
-      name: "New Festive Occasion",
-      slug: "new-festive",
+      name: "New Collection",
+      slug,
       isEnabled: false,
-      bannerImage: "https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=500"
+      bannerImage: "",
+      tagline: "",
+      productIds: [],
     };
-    const updated = [...campaignsList, newC];
-    setCampaignsList(updated);
-    setSeasonalCampaigns(updated);
+    persistCampaigns([newC, ...campaignsList], true);
+    showToast("New collection added. Upload a banner, pick products, then switch on \"Show on Homepage\".");
   };
 
   const handleUpdateCampaign = (id: string, field: keyof SeasonalCampaign, value: any) => {
-    const updated = campaignsList.map((c) => (c.id === id ? { ...c, [field]: value } : c));
-    setCampaignsList(updated);
-    setSeasonalCampaigns(updated);
+    const updated = campaignsList.map((c) => {
+      if (c.id !== id) return c;
+      const next = { ...c, [field]: value } as SeasonalCampaign;
+      // Keep the web address in step with the name until it's been edited by hand.
+      if (field === "name" && (!c.slug || c.slug === toSlug(c.name))) next.slug = toSlug(String(value));
+      if (field === "slug") next.slug = toSlug(String(value));
+      return next;
+    });
+    // Switches and uploads save straight away; typing saves after a short pause.
+    persistCampaigns(updated, field === "isEnabled" || field === "bannerImage" || field === "productIds");
+  };
+
+  const toggleCampaignProduct = (campId: string, productId: string) => {
+    const camp = campaignsList.find((c) => c.id === campId);
+    if (!camp) return;
+    const ids = new Set((camp.productIds || []).map(String));
+    if (ids.has(productId)) ids.delete(productId);
+    else ids.add(productId);
+    handleUpdateCampaign(campId, "productIds", Array.from(ids));
   };
 
   const handleDeleteCampaign = (id: string) => {
     openDeleteConfirm("Seasonal Campaign", () => {
-      const updated = campaignsList.filter((c) => c.id !== id);
-      setCampaignsList(updated);
-      setSeasonalCampaigns(updated);
+      persistCampaigns(campaignsList.filter((c) => c.id !== id), true);
       showToast("Item deleted successfully.");
     });
   };
@@ -930,34 +964,28 @@ export default function AdminDashboard() {
   };
 
   // 9. Showcase Media CRUD
+  const [newShowcase, setNewShowcase] = useState<{ title: string; type: "image" | "video"; url: string }>({ title: "", type: "image", url: "" });
+  const [showcaseUploading, setShowcaseUploading] = useState(false);
   const handleAddShowcase = () => {
-    const title = prompt("Enter design title:");
-    if (!title) return;
-    const type = confirm("Click OK for Image, CANCEL for Video loop") ? "image" : "video";
-
-    const fileInput = document.createElement("input");
-    fileInput.type = "file";
-    fileInput.accept = type === "image" ? "image/*" : "video/*";
-    fileInput.onchange = (e: any) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new UploadingReader();
-      reader.onload = (event: any) => {
-        const url = event.target.result;
-        const newSm: ShowcaseMedia = {
-          id: `sm-${Date.now()}`,
-          title,
-          type,
-          url: url as string,
-          displayOrder: showcaseList.length + 1
-        };
-        const updated = [...showcaseList, newSm];
-        setShowcaseList(updated);
-        setShowcaseMedia(updated);
-      };
-      reader.readAsDataURL(file);
+    if (!newShowcase.title.trim()) return showToast("Please enter a title for this design.");
+    if (!newShowcase.url) return showToast("Please upload the photo or video first.");
+    const newSm: ShowcaseMedia = {
+      id: `sm-${Date.now()}`,
+      title: newShowcase.title.trim(),
+      type: newShowcase.type,
+      url: newShowcase.url,
+      displayOrder: showcaseList.length + 1,
     };
-    fileInput.click();
+    const updated = [...showcaseList, newSm];
+    setShowcaseList(updated);
+    setShowcaseMedia(updated);
+    setNewShowcase({ title: "", type: newShowcase.type, url: "" });
+    showToast("Design added to the Custom Surprise Page.");
+  };
+  const handleRenameShowcase = (id: string, title: string) => {
+    const updated = showcaseList.map((m) => (m.id === id ? { ...m, title } : m));
+    setShowcaseList(updated);
+    setShowcaseMedia(updated);
   };
 
   const handleDeleteShowcase = (id: string) => {
@@ -970,24 +998,47 @@ export default function AdminDashboard() {
   };
 
   // 11. Coupons CRUD
+  const emptyCoupon = { code: "", type: "percent" as "percent" | "flat", value: "10", minOrder: "0", desc: "" };
+  const [couponForm, setCouponForm] = useState(emptyCoupon);
+  const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
+  const [showCouponForm, setShowCouponForm] = useState(false);
   const handleAddCoupon = () => {
-    const code = prompt("Enter coupon code:")?.toUpperCase();
-    if (!code) return;
-    const type = confirm("Click OK for Percentage (%), CANCEL for Flat rate (₹)") ? "percent" : "flat";
-    const value = parseFloat(prompt("Enter discount value:", "10") || "0");
-    const minOrder = parseFloat(prompt("Enter minimum order limit (INR):", "1499") || "0");
-    const desc = prompt("Enter description:");
-
-    const newCp: CouponItem = {
+    setCouponForm(emptyCoupon);
+    setEditingCouponCode(null);
+    setShowCouponForm(true);
+  };
+  const handleEditCoupon = (cp: CouponItem) => {
+    setCouponForm({ code: cp.code, type: cp.type, value: String(cp.value), minOrder: String(cp.minOrder || 0), desc: cp.desc || "" });
+    setEditingCouponCode(cp.code);
+    setShowCouponForm(true);
+  };
+  const handleSaveCoupon = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = couponForm.code.trim().toUpperCase().replace(/\s+/g, "");
+    const value = Number(couponForm.value);
+    const minOrder = Number(couponForm.minOrder) || 0;
+    if (!/^[A-Z0-9_-]{3,20}$/.test(code)) return showToast("Code must be 3–20 letters or numbers (no spaces).");
+    if (!(value > 0)) return showToast("Discount must be more than 0.");
+    if (couponForm.type === "percent" && value > 90) return showToast("Percentage discount can be at most 90%.");
+    if (minOrder < 0) return showToast("Minimum order can't be negative.");
+    if (couponsList.some((c) => c.code === code && c.code !== editingCouponCode)) return showToast("A coupon with this code already exists.");
+    const item: CouponItem = {
       code,
-      type,
+      type: couponForm.type,
       value,
       minOrder,
-      desc: desc || `${value}${type === "percent" ? "%" : " INR"} discount`
+      desc:
+        couponForm.desc.trim() ||
+        (couponForm.type === "percent" ? `${value}% off` : `Flat ₹${value} off`) + (minOrder ? ` on orders above ₹${minOrder}` : ""),
     };
-    const updated = [...couponsList, newCp];
+    const updated = editingCouponCode
+      ? couponsList.map((c) => (c.code === editingCouponCode ? item : c))
+      : [...couponsList, item];
     setCouponsList(updated);
     setCoupons(updated);
+    setShowCouponForm(false);
+    setEditingCouponCode(null);
+    showToast(editingCouponCode ? "Coupon updated." : `Coupon ${code} created. Customers can use it at checkout.`);
   };
 
   const handleDeleteCoupon = (code: string) => {
@@ -1258,185 +1309,275 @@ export default function AdminDashboard() {
         {/* MODULE 2: HERO BANNER */}
         {activeTab === "hero" && (
           <div className="space-y-6">
-            <div>
-              <h2 className="font-display font-bold text-lg text-brand-charcoal border-b border-brand-pink/5 pb-2">Homepage Hero Settings</h2>
-              <p className="text-[10px] text-brand-gray">Customize the main landing slider headers, imagery, and redirects.</p>
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b border-brand-pink/5 pb-2">
+              <div>
+                <h2 className="font-display font-bold text-lg text-brand-charcoal">Homepage Hero Settings</h2>
+                <p className="text-[10px] text-brand-gray">
+                  The big banner at the top of your homepage. Each slide can have a background photo or video, text, buttons and a small photo box on the right.
+                </p>
+              </div>
+              <button
+                onClick={handleAddHeroSlide}
+                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center gap-1 border-0 cursor-pointer w-max"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add New Slide
+              </button>
             </div>
 
-            <form onSubmit={handleSaveHero} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Hero Main Title</label>
-                  <input
-                    type="text"
-                    name="title"
-                    defaultValue={heroSettings.title}
-                    className="w-full text-xs p-3 rounded-xl border bg-white focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Subheading Caption</label>
-                  <input
-                    type="text"
-                    name="subtitle"
-                    defaultValue={heroSettings.subtitle}
-                    className="w-full text-xs p-3 rounded-xl border bg-white focus:outline-none"
-                  />
+            {/* Slider behaviour */}
+            {sliderSettings && (
+              <div className="p-4 border border-brand-pink/10 rounded-2xl bg-slate-50 space-y-2">
+                <h4 className="text-[10px] font-bold uppercase text-brand-charcoal tracking-wide">Slider behaviour (when you have more than one slide)</h4>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!!sliderSettings.autoRotate} onChange={(e) => updateSliderGlobalSetting("autoRotate", e.target.checked)} className="w-4 h-4" />
+                    Auto-change slides
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!!sliderSettings.infiniteLoop} onChange={(e) => updateSliderGlobalSetting("infiniteLoop", e.target.checked)} className="w-4 h-4" />
+                    Loop back to first slide
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!!sliderSettings.showArrows} onChange={(e) => updateSliderGlobalSetting("showArrows", e.target.checked)} className="w-4 h-4" />
+                    Show arrows
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!!sliderSettings.showDots} onChange={(e) => updateSliderGlobalSetting("showDots", e.target.checked)} className="w-4 h-4" />
+                    Show dots
+                  </label>
                 </div>
               </div>
+            )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Upload Background Image</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new UploadingReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setHeroSettings(prev => ({ ...prev, image: event.target!.result as string }));
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="w-full text-xs p-2 rounded-xl border bg-white focus:outline-none"
-                  />
-                  <input type="hidden" name="image" value={heroSettings.image || ""} />
-                  {heroSettings.image && (
-                    <div className="mt-2 w-16 h-16 rounded-lg overflow-hidden border bg-slate-100">
-                      <img src={heroSettings.image} className="w-full h-full object-cover" />
+            {heroSlides.length === 0 ? (
+              <div className="text-center py-10 text-xs text-brand-gray bg-slate-50 rounded-2xl border border-dashed border-brand-pink/20">
+                No slides yet. Click <b>Add New Slide</b> to create your homepage banner.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {[...heroSlides].sort((a, b) => (b.priority || 0) - (a.priority || 0)).map((slide) => {
+                  const plainTitle = (slide.title || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() || "Untitled slide";
+                  const now = new Date();
+                  const notStarted = slide.startDate && now < new Date(`${slide.startDate}T${slide.startTime || "00:00"}:00`);
+                  const ended = slide.endDate && now > new Date(`${slide.endDate}T${slide.endTime || "23:59"}:59`);
+                  const state = !slide.isEnabled
+                    ? { text: "Hidden", cls: "bg-slate-200 text-slate-600" }
+                    : slide.status !== "published"
+                    ? { text: "Draft", cls: "bg-amber-100 text-amber-700" }
+                    : ended
+                    ? { text: "Ended", cls: "bg-slate-200 text-slate-600" }
+                    : notStarted
+                    ? { text: "Scheduled", cls: "bg-indigo-100 text-indigo-700" }
+                    : { text: "Live on website", cls: "bg-green-100 text-green-700" };
+                  return (
+                    <div key={slide.id} className="p-3 border border-brand-pink/10 rounded-2xl bg-white flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="w-full sm:w-40 h-24 rounded-xl overflow-hidden bg-slate-100 shrink-0 relative">
+                        {slide.backgroundType === "video" && slide.video ? (
+                          <video src={slide.video} className="w-full h-full object-cover" muted loop autoPlay playsInline />
+                        ) : slide.backgroundType === "color" ? (
+                          <div className="w-full h-full" style={{ backgroundColor: slide.backgroundColor || "#1a1a1a" }} />
+                        ) : slide.desktopImage ? (
+                          <img src={slide.desktopImage} className="w-full h-full object-cover" alt="" />
+                        ) : null}
+                        {slide.rightImage && (
+                          <img src={slide.rightImage} alt="" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg object-cover border-2 border-white shadow" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${state.cls}`}>{state.text}</span>
+                          <span className="text-[9px] text-brand-gray">Order: {slide.priority || 0}</span>
+                          {slide.video && <span className="text-[9px] text-brand-gray">• Video</span>}
+                          {slide.rightImage && <span className="text-[9px] text-brand-gray">• Side photo</span>}
+                        </div>
+                        <p className="text-sm font-bold text-brand-charcoal truncate">{plainTitle}</p>
+                        <p className="text-[10px] text-brand-gray truncate">{slide.subtitle}</p>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          onClick={() => setEditingSlide(slide)}
+                          className="px-3 py-2 rounded-lg bg-brand-charcoal text-white text-[10px] font-bold flex items-center gap-1 border-0 cursor-pointer"
+                        >
+                          <Edit className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleUpdateSlideToggle(slide.id)}
+                          className="px-3 py-2 rounded-lg border text-[10px] font-bold text-slate-700 bg-white hover:bg-slate-50 cursor-pointer"
+                        >
+                          {slide.isEnabled ? "Hide" : "Show"}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteHeroSlide(slide.id)}
+                          className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors border border-red-100 bg-white cursor-pointer"
+                          aria-label="Delete slide"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Upload Background Video loop (Optional)</label>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new UploadingReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setHeroSettings(prev => ({ ...prev, video: event.target!.result as string }));
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="w-full text-xs p-2 rounded-xl border bg-white focus:outline-none"
-                  />
-                  <input type="hidden" name="video" value={heroSettings.video || ""} />
-                  {heroSettings.video && (
-                    <div className="mt-2 w-16 h-16 rounded-lg overflow-hidden border bg-slate-100">
-                      <video src={heroSettings.video} className="w-full h-full object-cover" muted loop></video>
-                    </div>
-                  )}
-                </div>
+                  );
+                })}
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">CTA Button text</label>
-                  <input
-                    type="text"
-                    name="ctaText"
-                    defaultValue={heroSettings.ctaText}
-                    className="w-full text-xs p-3 rounded-xl border bg-white focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">CTA Action Redirect Link</label>
-                  <input
-                    type="text"
-                    name="ctaLink"
-                    defaultValue={heroSettings.ctaLink}
-                    className="w-full text-xs p-3 rounded-xl border bg-white focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3.5 bg-brand-charcoal text-white hover:bg-brand-charcoal/90 rounded-xl text-xs font-bold transition-all shadow-md"
-              >
-                Save Hero Settings Configuration
-              </button>
-            </form>
+            )}
+            <p className="text-[10px] text-brand-gray">
+              Tip: the slide with the highest <b>Order</b> number shows first. Changes go live on your website as soon as you save — refresh the website to see them.
+            </p>
           </div>
         )}
 
         {/* MODULE 3: SEASONAL CAMPAIGNS */}
         {activeTab === "campaigns" && (
           <div className="space-y-6">
-            <div className="flex justify-between items-center border-b border-brand-pink/5 pb-2">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b border-brand-pink/5 pb-2">
               <div>
                 <h2 className="font-display font-bold text-lg text-brand-charcoal">Seasonal collections & Campaigns</h2>
-                <p className="text-[10px] text-brand-gray">Turn special day campaign occasion cards on/off.</p>
+                <p className="text-[10px] text-brand-gray">
+                  Collections switched on appear as cards on your homepage. Each card opens its own page with the products you pick. Changes save automatically.
+                </p>
               </div>
               <button
                 onClick={handleAddCampaign}
-                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center gap-1"
+                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center gap-1 border-0 cursor-pointer w-max"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Campaign Card
+                <Plus className="w-3.5 h-3.5" /> Add Collection
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {campaignsList.map((camp) => (
-                <div key={camp.id} className="p-4 border border-brand-pink/10 rounded-2xl bg-slate-50 space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-bold uppercase text-brand-gray">Campaign / occasion Name</label>
-                    <input
-                      type="text"
-                      value={camp.name}
-                      onChange={(e) => handleUpdateCampaign(camp.id, "name", e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-bold uppercase text-brand-gray">URL Slug</label>
-                    <input
-                      type="text"
-                      value={camp.slug}
-                      onChange={(e) => handleUpdateCampaign(camp.id, "slug", e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-bold uppercase text-brand-gray">Banner Image Link</label>
-                    <input
-                      type="text"
+            {campaignsList.length === 0 && (
+              <div className="text-center py-10 text-xs text-brand-gray bg-slate-50 rounded-2xl border border-dashed border-brand-pink/20">
+                No collections yet. Click <b>Add Collection</b> to create one (e.g. Valentine's Week, Diwali Gifting).
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {campaignsList.map((camp) => {
+                const duplicateSlug = !!camp.slug && campaignsList.some((c) => c.id !== camp.id && c.slug === camp.slug);
+                const picked = new Set((camp.productIds || []).map(String));
+                const q = (campaignProductSearch[camp.id] || "").toLowerCase();
+                const choices = productsList
+                  .filter((p) => !q || p.name.toLowerCase().includes(q))
+                  .sort((a, b) => Number(picked.has(String(b.id))) - Number(picked.has(String(a.id))));
+                return (
+                  <div key={camp.id} className={`p-4 border rounded-2xl space-y-3 ${camp.isEnabled ? "border-green-200 bg-green-50/30" : "border-brand-pink/10 bg-slate-50"}`}>
+                    <div className="flex justify-between items-center">
+                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${camp.isEnabled ? "bg-green-100 text-green-700" : "bg-slate-200 text-slate-600"}`}>
+                        {camp.isEnabled ? "Showing on homepage" : "Hidden"}
+                      </span>
+                      {camp.slug && (
+                        <a
+                          href={`/collections/${camp.slug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-brand-pink hover:underline"
+                        >
+                          View page ↗
+                        </a>
+                      )}
+                    </div>
+
+                    <MediaUpload
+                      label="Banner image"
+                      kind="image"
                       value={camp.bannerImage}
-                      onChange={(e) => handleUpdateCampaign(camp.id, "bannerImage", e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
+                      onChange={(url) => handleUpdateCampaign(camp.id, "bannerImage", url)}
+                      onBusyChange={(b) => setCampaignUploads((n) => Math.max(0, n + (b ? 1 : -1)))}
+                      previewClassName="w-28 h-16"
+                      hint="Wide photos look best (about 3:2). Max 10 MB."
                     />
-                  </div>
-                  <div className="flex justify-between items-center pt-2">
-                    <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold uppercase text-brand-gray">Collection name</label>
                       <input
-                        type="checkbox"
-                        checked={camp.isEnabled}
-                        onChange={(e) => handleUpdateCampaign(camp.id, "isEnabled", e.target.checked)}
-                        className="w-4 h-4 rounded text-brand-pink focus:ring-brand-pink"
+                        type="text"
+                        value={camp.name}
+                        maxLength={80}
+                        onChange={(e) => handleUpdateCampaign(camp.id, "name", e.target.value)}
+                        className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
                       />
-                      Show on Homepage
-                    </label>
-                    <button
-                      onClick={() => handleDeleteCampaign(camp.id)}
-                      className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors border border-red-100"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold uppercase text-brand-gray">Short tagline (optional)</label>
+                      <input
+                        type="text"
+                        value={camp.tagline || ""}
+                        maxLength={120}
+                        placeholder="e.g. Handpicked gifts to say I love you"
+                        onChange={(e) => handleUpdateCampaign(camp.id, "tagline", e.target.value)}
+                        className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold uppercase text-brand-gray">Page address</label>
+                      <div className="flex items-center text-xs rounded-lg border bg-white overflow-hidden">
+                        <span className="px-2 text-slate-400 bg-slate-50 border-r py-2 shrink-0">/collections/</span>
+                        <input
+                          type="text"
+                          value={camp.slug}
+                          onChange={(e) => handleUpdateCampaign(camp.id, "slug", e.target.value)}
+                          className="flex-1 min-w-0 p-2 focus:outline-none"
+                        />
+                      </div>
+                      {duplicateSlug && <p className="text-[10px] text-red-500 font-semibold">Another collection already uses this address. Please change it.</p>}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[9px] font-bold uppercase text-brand-gray">
+                        Products in this collection ({picked.size} picked)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Search products…"
+                        value={campaignProductSearch[camp.id] || ""}
+                        onChange={(e) => setCampaignProductSearch((prev) => ({ ...prev, [camp.id]: e.target.value }))}
+                        className="w-full text-xs p-2 rounded-lg border bg-white focus:outline-none"
+                      />
+                      <div className="max-h-44 overflow-y-auto rounded-lg border bg-white divide-y">
+                        {choices.length === 0 ? (
+                          <p className="text-[10px] text-brand-gray p-3">No products found.</p>
+                        ) : (
+                          choices.map((p) => (
+                            <label key={p.id} className="flex items-center gap-2 p-2 text-xs cursor-pointer hover:bg-slate-50">
+                              <input
+                                type="checkbox"
+                                checked={picked.has(String(p.id))}
+                                onChange={() => toggleCampaignProduct(camp.id, String(p.id))}
+                                className="w-4 h-4 shrink-0"
+                              />
+                              {p.image && <img src={p.image} alt="" className="w-7 h-7 rounded object-cover shrink-0" />}
+                              <span className="truncate flex-1">{p.name}</span>
+                              <span className="text-[10px] text-brand-gray shrink-0">₹{p.price}</span>
+                            </label>
+                          ))
+                        )}
+                      </div>
+                      <p className="text-[9px] text-brand-gray">
+                        Tip: products with the tag <b>{camp.slug || "address"}</b> are added automatically too.
+                      </p>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-2">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={camp.isEnabled}
+                          onChange={(e) => handleUpdateCampaign(camp.id, "isEnabled", e.target.checked)}
+                          className="w-4 h-4 rounded text-brand-pink focus:ring-brand-pink"
+                        />
+                        Show on Homepage
+                      </label>
+                      <button
+                        onClick={() => handleDeleteCampaign(camp.id)}
+                        className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors border border-red-100 bg-white cursor-pointer"
+                        aria-label="Delete collection"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
+            {campaignUploads > 0 && <p className="text-[10px] text-brand-gray">Uploading banner… it will save automatically when done.</p>}
           </div>
         )}
 
@@ -1771,12 +1912,48 @@ export default function AdminDashboard() {
                 <h2 className="font-display font-bold text-lg text-brand-charcoal">Personalized Surprise Website Showcase</h2>
                 <p className="text-[10px] text-brand-gray">Upload screenshots and video loop files highlighting sample creations near pricing.</p>
               </div>
-              <button
-                onClick={handleAddShowcase}
-                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Design Asset
-              </button>
+            </div>
+
+            <div className="p-4 border border-brand-pink/15 rounded-2xl bg-brand-pinkLight/10 space-y-3">
+              <h4 className="text-[10px] font-bold uppercase text-brand-pink tracking-wide">Add a new design</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
+                <div className="space-y-1">
+                  <label className="text-[9px] font-bold uppercase text-brand-gray">Title</label>
+                  <input
+                    type="text"
+                    value={newShowcase.title}
+                    maxLength={60}
+                    placeholder="e.g. Anniversary Retro Theme"
+                    onChange={(e) => setNewShowcase((p) => ({ ...p, title: e.target.value }))}
+                    className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                  />
+                  <label className="text-[9px] font-bold uppercase text-brand-gray block pt-2">Type</label>
+                  <select
+                    value={newShowcase.type}
+                    onChange={(e) => setNewShowcase((p) => ({ ...p, type: e.target.value as "image" | "video", url: "" }))}
+                    className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                  >
+                    <option value="image">Photo / screenshot</option>
+                    <option value="video">Video</option>
+                  </select>
+                </div>
+                <MediaUpload
+                  key={newShowcase.type}
+                  label={newShowcase.type === "image" ? "Photo" : "Video"}
+                  kind={newShowcase.type}
+                  value={newShowcase.url}
+                  onChange={(url) => setNewShowcase((p) => ({ ...p, url }))}
+                  onBusyChange={setShowcaseUploading}
+                  previewClassName="w-28 h-16"
+                />
+                <button
+                  onClick={handleAddShowcase}
+                  disabled={showcaseUploading}
+                  className="sm:mt-5 px-4 py-2.5 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all flex items-center justify-center gap-1 border-0 cursor-pointer disabled:opacity-60"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showcaseUploading ? "Uploading…" : "Add Design"}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1784,7 +1961,7 @@ export default function AdminDashboard() {
                 <div key={media.id} className="p-3 border rounded-2xl bg-slate-50 flex flex-col justify-between">
                   <div className="aspect-video w-full rounded-xl overflow-hidden bg-black relative flex items-center justify-center">
                     {media.type === "video" ? (
-                      <video src={media.url} className="w-full h-full object-cover" muted loop playsInline></video>
+                      <video src={media.url} className="w-full h-full object-cover" muted loop playsInline autoPlay></video>
                     ) : (
                       <img src={media.url} className="w-full h-full object-cover" />
                     )}
@@ -1792,8 +1969,15 @@ export default function AdminDashboard() {
                       {media.type}
                     </span>
                   </div>
-                  <div className="pt-2 flex justify-between items-center">
-                    <p className="text-[10px] font-bold text-slate-700 truncate max-w-[130px]">{media.title}</p>
+                  <div className="pt-2 flex justify-between items-center gap-2">
+                    <input
+                      type="text"
+                      value={media.title}
+                      maxLength={60}
+                      aria-label="Design title"
+                      onChange={(e) => handleRenameShowcase(media.id, e.target.value)}
+                      className="flex-1 min-w-0 text-[11px] font-bold text-slate-700 bg-transparent border border-transparent hover:border-slate-200 focus:border-brand-pink rounded px-1.5 py-1 focus:outline-none"
+                    />
                     <button
                       onClick={() => handleDeleteShowcase(media.id)}
                       className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors border border-red-100"
@@ -1989,6 +2173,86 @@ export default function AdminDashboard() {
               </button>
             </div>
 
+            {showCouponForm && (
+              <form onSubmit={handleSaveCoupon} className="p-4 border border-brand-pink/15 rounded-2xl bg-brand-pinkLight/10 space-y-3">
+                <h4 className="text-[10px] font-bold uppercase text-brand-pink tracking-wide">
+                  {editingCouponCode ? `Edit coupon ${editingCouponCode}` : "New coupon"}
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="space-y-1 col-span-2 sm:col-span-1">
+                    <label className="text-[9px] font-bold uppercase text-brand-gray">Code</label>
+                    <input
+                      type="text"
+                      required
+                      value={couponForm.code}
+                      placeholder="DIWALI20"
+                      onChange={(e) => setCouponForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+                      className="w-full text-xs p-2.5 rounded-lg border bg-white font-mono uppercase focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-brand-gray">Type</label>
+                    <select
+                      value={couponForm.type}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, type: e.target.value as "percent" | "flat" }))}
+                      className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                    >
+                      <option value="percent">% off</option>
+                      <option value="flat">Flat ₹ off</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-brand-gray">{couponForm.type === "percent" ? "Discount %" : "Discount ₹"}</label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      value={couponForm.value}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, value: e.target.value }))}
+                      className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-brand-gray">Min order ₹</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={couponForm.minOrder}
+                      onChange={(e) => setCouponForm((f) => ({ ...f, minOrder: e.target.value }))}
+                      className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[9px] font-bold uppercase text-brand-gray">Description (optional)</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={couponForm.desc}
+                    placeholder="Shown to you here only"
+                    onChange={(e) => setCouponForm((f) => ({ ...f, desc: e.target.value }))}
+                    className="w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button type="submit" className="px-5 py-2.5 bg-brand-pink text-white rounded-full text-[10px] font-bold border-0 cursor-pointer">
+                    {editingCouponCode ? "Save coupon" : "Create coupon"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowCouponForm(false); setEditingCouponCode(null); }}
+                    className="px-5 py-2.5 bg-white border rounded-full text-[10px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {couponsList.length === 0 && !showCouponForm && (
+              <div className="text-center py-8 text-xs text-brand-gray bg-slate-50 rounded-2xl border border-dashed border-brand-pink/20">No coupons yet.</div>
+            )}
+
             <div className="space-y-3">
               {couponsList.map((cp) => (
                 <div key={cp.code} className="p-4 border rounded-2xl flex items-center justify-between bg-slate-50">
@@ -2002,6 +2266,12 @@ export default function AdminDashboard() {
                     <span className="text-xs font-bold text-slate-800">
                       {cp.type === "percent" ? `${cp.value}% Off` : `₹${cp.value} Flat Off`}
                     </span>
+                    <button
+                      onClick={() => handleEditCoupon(cp)}
+                      className="px-3 py-2 border rounded-lg text-[10px] font-bold text-slate-700 bg-white hover:bg-slate-50 cursor-pointer flex items-center gap-1"
+                    >
+                      <Edit className="w-3 h-3" /> Edit
+                    </button>
                     <button
                       onClick={() => handleDeleteCoupon(cp.code)}
                       className="p-2 border border-red-200 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
@@ -2308,11 +2578,16 @@ export default function AdminDashboard() {
               </div>
               <button
                 onClick={() => {
-                  alert("Stock limits synchronized successfully!");
+                  // Save the edited stock numbers and alert limits to the live store.
+                  setProducts(productsList);
+                  setHamperBoxes(boxesList);
+                  setAddons(addonsList);
+                  setInventoryDirty(false);
+                  showToast("Stock counts saved — live on your website.");
                 }}
-                className="px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all cursor-pointer"
+                className={`px-4 py-2 bg-brand-pink text-white rounded-full text-[10px] font-bold hover:shadow-md transition-all cursor-pointer ${inventoryDirty ? "ring-4 ring-brand-pink/30 animate-pulse" : ""}`}
               >
-                💾 Save Stock Counts
+                {inventoryDirty ? "💾 Save Stock Counts (unsaved changes)" : "💾 Save Stock Counts"}
               </button>
             </div>
 
@@ -2395,11 +2670,11 @@ export default function AdminDashboard() {
                               onChange={(e) => {
                                 const val = parseInt(e.target.value) || 0;
                                 if (item.type.includes("Gift")) {
-                                  setProductsList(productsList.map(p => p.id === item.id ? { ...p, lowStockAlert: val } : p));
+                                  setProductsList(productsList.map(p => p.id === item.id ? { ...p, lowStockAlert: val } : p)); setInventoryDirty(true);
                                 } else if (item.type.includes("Box")) {
-                                  setBoxesList(boxesList.map(b => b.id === item.id ? { ...b, lowStockAlert: val } : b));
+                                  setBoxesList(boxesList.map(b => b.id === item.id ? { ...b, lowStockAlert: val } : b)); setInventoryDirty(true);
                                 } else {
-                                  setAddonsList(addonsList.map(ad => ad.id === item.id ? { ...ad, lowStockAlert: val } : ad));
+                                  setAddonsList(addonsList.map(ad => ad.id === item.id ? { ...ad, lowStockAlert: val } : ad)); setInventoryDirty(true);
                                 }
                               }}
                               className="w-14 p-1.5 border text-center rounded bg-slate-55 text-xs text-brand-charcoal"
@@ -2412,11 +2687,11 @@ export default function AdminDashboard() {
                               onChange={(e) => {
                                 const val = parseInt(e.target.value) || 0;
                                 if (item.type.includes("Gift")) {
-                                  setProductsList(productsList.map(p => p.id === item.id ? { ...p, stock: val } : p));
+                                  setProductsList(productsList.map(p => p.id === item.id ? { ...p, stock: val } : p)); setInventoryDirty(true);
                                 } else if (item.type.includes("Box")) {
-                                  setBoxesList(boxesList.map(b => b.id === item.id ? { ...b, stock: val } : b));
+                                  setBoxesList(boxesList.map(b => b.id === item.id ? { ...b, stock: val } : b)); setInventoryDirty(true);
                                 } else {
-                                  setAddonsList(addonsList.map(ad => ad.id === item.id ? { ...ad, stock: val } : ad));
+                                  setAddonsList(addonsList.map(ad => ad.id === item.id ? { ...ad, stock: val } : ad)); setInventoryDirty(true);
                                 }
                               }}
                               className="w-16 p-1.5 border text-center rounded bg-slate-55 text-xs text-brand-charcoal font-bold text-brand-pink"
@@ -2743,20 +3018,17 @@ export default function AdminDashboard() {
                         placeholder="e.g. linear-gradient(135deg, #f9c4d2, #fde8f0)"
                       />
                     </div>
-                    {/* Background image URL */}
-                    <div className="space-y-1">
-                      <label className="text-[9px] font-bold uppercase text-brand-gray">Background Image URL (optional)</label>
-                      <input
-                        type="text"
-                        value={theme.bgImage || ""}
-                        onChange={(e) => {
-                          updateTheme(theme.id, { bgImage: e.target.value });
-                          setThemesList(getThemes());
-                        }}
-                        className="w-full text-xs p-2.5 rounded-lg border border-brand-pink/20 focus:outline-none focus:border-brand-pink"
-                        placeholder="https://..."
-                      />
-                    </div>
+                    {/* Background image */}
+                    <MediaUpload
+                      label="Background image (optional)"
+                      kind="image"
+                      value={theme.bgImage || ""}
+                      onChange={(url) => {
+                        updateTheme(theme.id, { bgImage: url });
+                        setThemesList(getThemes());
+                      }}
+                      previewClassName="w-20 h-14"
+                    />
                     {/* Decorations & preview color row */}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
@@ -3487,11 +3759,19 @@ export default function AdminDashboard() {
                 setIsAddingNewItem(false);
                 alert("Saved changes successfully!");
               }}
+              onInvalidCapture={(e) => {
+                // A required box is on another tab: jump to it so the message is visible.
+                const panel = (e.target as HTMLElement).closest("[data-tab]");
+                const tab = panel?.getAttribute("data-tab");
+                if (tab && tab !== productModalTab) {
+                  setProductModalTab(tab as any);
+                  showToast("Please fill in the highlighted box.");
+                }
+              }}
               className="space-y-4 text-xs text-brand-charcoal animate-slide-up"
             >
               {/* TAB 1: GENERAL */}
-              {productModalTab === "basic" && (
-                <div className="space-y-4">
+              <div data-tab="basic" className={productModalTab === "basic" ? "space-y-4" : "hidden"}>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
                       <label className="text-[9px] font-bold uppercase text-brand-gray">Item Name</label>
@@ -3613,11 +3893,9 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                 </div>
-              )}
 
               {/* TAB 2: IMAGES & VIDEOS */}
-              {productModalTab === "media" && (
-                <div className="space-y-4">
+              <div data-tab="media" className={productModalTab === "media" ? "space-y-4" : "hidden"}>
                   {/* Featured thumbnail */}
                   <div className="space-y-1 border-b pb-3">
                     <label className="text-[9px] font-bold uppercase text-brand-gray block">Featured Image (Primary thumbnail)</label>
@@ -3728,31 +4006,22 @@ export default function AdminDashboard() {
                     </div>
                   </div>
 
-                  {/* Video URL */}
+                  {/* Product video */}
                   <div className="space-y-1">
-                    <label className="text-[9px] font-bold uppercase text-brand-gray block">Video URL or Base64 file</label>
-                    <input
-                      type="text"
-                      name="videoUrl"
-                      placeholder="e.g. https://www.w3schools.com/html/mov_bbb.mp4"
-                      defaultValue={editingProduct.videoUrl || ""}
-                      onChange={(e) => {
-                        setEditingProduct((prev: any) => prev ? ({ ...prev, videoUrl: e.target.value }) : null);
-                      }}
-                      className="w-full text-xs p-3 rounded-xl border bg-slate-50 focus:outline-none"
+                    <MediaUpload
+                      label="Product video (optional)"
+                      kind="video"
+                      value={editingProduct.videoUrl || ""}
+                      onChange={(url) => setEditingProduct((prev: any) => (prev ? { ...prev, videoUrl: url } : null))}
+                      previewClassName="w-40 h-24"
+                      hint="MP4 from your computer. Keep it short."
                     />
-                    {editingProduct.videoUrl && (
-                      <div className="mt-2 w-48 h-32 rounded-xl overflow-hidden border bg-slate-100 shadow-sm relative">
-                        <video src={editingProduct.videoUrl} className="w-full h-full object-cover" controls muted />
-                      </div>
-                    )}
+                    <input type="hidden" name="videoUrl" value={editingProduct.videoUrl || ""} />
                   </div>
                 </div>
-              )}
 
               {/* TAB 3: PRICING */}
-              {productModalTab === "pricing" && (
-                <div className="space-y-4">
+              <div data-tab="pricing" className={productModalTab === "pricing" ? "space-y-4" : "hidden"}>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div className="space-y-1">
                       <label className="text-[9px] font-bold uppercase text-brand-gray">Cost Price (INR)</label>
@@ -3828,11 +4097,9 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                 </div>
-              )}
 
               {/* TAB 4: INVENTORY */}
-              {productModalTab === "inventory" && (
-                <div className="space-y-4">
+              <div data-tab="inventory" className={productModalTab === "inventory" ? "space-y-4" : "hidden"}>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                     <div className="space-y-1">
                       <label className="text-[9px] font-bold uppercase text-brand-gray">Available Stock</label>
@@ -3947,7 +4214,6 @@ export default function AdminDashboard() {
                     </div>
                   )}
                 </div>
-              )}
 
               {/* ACTION FOOTER BUTTONS */}
               {productModalTab !== "reviews" && (
@@ -3980,14 +4246,14 @@ export default function AdminDashboard() {
             <div className="absolute inset-0 z-0">
               {previewSlide.backgroundType === 'video' && previewSlide.video ? (
                 <video src={previewSlide.video} className="w-full h-full object-cover" autoPlay loop muted playsInline />
-              ) : previewSlide.backgroundType === 'image' ? (
+              ) : previewSlide.backgroundType === 'image' || previewSlide.backgroundType === 'video' ? (
                 <img src={previewSlide.desktopImage || "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=800"} className="w-full h-full object-cover" />
               ) : (
                 <div className="absolute inset-0 w-full h-full" style={{ backgroundColor: previewSlide.backgroundColor }} />
               )}
               <div
                 className="absolute inset-0"
-                style={{ backgroundColor: previewSlide.overlayColor || "#000000", opacity: previewSlide.overlayOpacity || 0.3 }}
+                style={{ backgroundColor: previewSlide.overlayColor || "#000000", opacity: previewSlide.overlayOpacity ?? 0.3 }}
               />
             </div>
             {/* Content */}
@@ -4021,8 +4287,8 @@ export default function AdminDashboard() {
               </div>
               {previewSlide.rightImage && (
                 <div className="flex-1 relative flex justify-center items-center shrink-0 w-full md:w-auto">
-                  <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/20 shadow-2xl bg-white/10 backdrop-blur-md">
-                    <img src={previewSlide.rightImage} className="w-full h-full object-cover" />
+                  <div className={`${heroSideImageClass(previewSlide.rightImageSize)} rounded-3xl overflow-hidden border border-white/20 shadow-2xl bg-white/10 backdrop-blur-md`}>
+                    <img src={previewSlide.rightImage} className="w-full h-full object-cover" alt="" />
                   </div>
                 </div>
               )}
@@ -4117,12 +4383,12 @@ export default function AdminDashboard() {
                 Edit Hero Slide Customizer
               </span>
               <h3 className="font-display font-bold text-xl text-brand-charcoal mt-2.5">
-                Edit Slide Settings
+                {heroSlides.some((s) => s.id === editingSlide.id) ? "Edit Slide" : "New Slide"}
               </h3>
               <p className="text-[10px] text-brand-gray font-medium">Customize layout properties, redirects, and scheduling rules.</p>
             </div>
 
-            <form onSubmit={handleSaveEditingSlide} className="space-y-4">
+            <form key={editingSlide.id} onSubmit={handleSaveEditingSlide} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[9px] font-bold uppercase text-brand-gray">Hero Main Title (HTML supported)</label>
@@ -4172,11 +4438,19 @@ export default function AdminDashboard() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3 border rounded-xl bg-slate-50/50">
                 <div className="space-y-1">
                   <label className="text-[9px] font-bold uppercase text-brand-gray">Background Type</label>
-                  <select name="backgroundType" defaultValue={editingSlide.backgroundType} className="w-full text-xs p-2.5 rounded-xl border bg-white focus:outline-none">
-                    <option value="image">Image (Desktop/Mobile files)</option>
-                    <option value="video">Video loop (Muted playing)</option>
-                    <option value="color">Color background fallback</option>
+                  <select
+                    name="backgroundType"
+                    value={editingSlide.backgroundType || "image"}
+                    onChange={(e) => setSlideField("backgroundType", e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border bg-white focus:outline-none"
+                  >
+                    <option value="image">Photo</option>
+                    <option value="video">Video (plays on loop, muted)</option>
+                    <option value="color">Plain colour</option>
                   </select>
+                  {editingSlide.backgroundType === "video" && !editingSlide.video && (
+                    <p className="text-[9px] text-amber-600 font-semibold">Upload a video below — until then the photo is shown.</p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-[9px] font-bold uppercase text-brand-gray">Fallback Background Color</label>
@@ -4197,84 +4471,69 @@ export default function AdminDashboard() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Desktop Image</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new UploadingReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setEditingSlide(prev => prev ? ({ ...prev, desktopImage: event.target!.result as string }) : null);
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="w-full text-xs p-2 rounded-xl border bg-slate-50 focus:outline-none"
+              <div className="p-3 border rounded-xl bg-slate-50/50 space-y-3">
+                <h4 className="font-bold text-[10px] text-brand-charcoal uppercase tracking-wide">Background photo / video</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <MediaUpload
+                    label="Background photo (computer)"
+                    kind="image"
+                    value={editingSlide.desktopImage || ""}
+                    onChange={(url) =>
+                      setEditingSlide((prev) =>
+                        prev ? { ...prev, desktopImage: url, backgroundType: url && prev.backgroundType === "color" ? "image" : prev.backgroundType } : prev
+                      )
+                    }
+                    onBusyChange={trackSlideUpload}
+                    hint="Wide photo, max 10 MB."
                   />
-                  <input type="hidden" name="image" value={editingSlide.desktopImage || ""} />
-                  {editingSlide.desktopImage && (
-                    <div className="mt-2 w-12 h-12 rounded-lg overflow-hidden border bg-slate-100">
-                      <img src={editingSlide.desktopImage} className="w-full h-full object-cover" />
-                    </div>
-                  )}
+                  <MediaUpload
+                    label="Background photo (phones, optional)"
+                    kind="image"
+                    value={editingSlide.mobileImage || ""}
+                    onChange={(url) => setSlideField("mobileImage", url)}
+                    onBusyChange={trackSlideUpload}
+                    hint="Tall photo. If empty, the photo above is used."
+                  />
+                  <MediaUpload
+                    label="Background video (optional)"
+                    kind="video"
+                    value={editingSlide.video || ""}
+                    onChange={(url) =>
+                      setEditingSlide((prev) =>
+                        prev ? { ...prev, video: url, backgroundType: url ? "video" : prev.backgroundType === "video" ? "image" : prev.backgroundType } : prev
+                      )
+                    }
+                    onBusyChange={trackSlideUpload}
+                    hint="MP4, max 50 MB. Keep it short (5–15 s)."
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Mobile Image</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new UploadingReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setEditingSlide(prev => prev ? ({ ...prev, mobileImage: event.target!.result as string }) : null);
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="w-full text-xs p-2 rounded-xl border bg-slate-50 focus:outline-none"
+              </div>
+
+              <div className="p-3 border border-brand-pink/20 rounded-xl bg-brand-pinkLight/20 space-y-3">
+                <h4 className="font-bold text-[10px] text-brand-pink uppercase tracking-wide">Small photo box (right side of the text)</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                  <MediaUpload
+                    label="Side photo"
+                    kind="image"
+                    value={editingSlide.rightImage || ""}
+                    onChange={(url) => setSlideField("rightImage", url)}
+                    onBusyChange={trackSlideUpload}
+                    previewClassName="w-20 h-20"
+                    hint="Square photos look best. Remove it to hide the box."
                   />
-                  <input type="hidden" name="mobileImage" value={editingSlide.mobileImage || ""} />
-                  {editingSlide.mobileImage && (
-                    <div className="mt-2 w-12 h-12 rounded-lg overflow-hidden border bg-slate-100">
-                      <img src={editingSlide.mobileImage} className="w-full h-full object-cover" />
-                    </div>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold uppercase text-brand-gray">Video Loop (Optional)</label>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new UploadingReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setEditingSlide(prev => prev ? ({ ...prev, video: event.target!.result as string }) : null);
-                          }
-                        };
-                        reader.readAsDataURL(file);
-                      }
-                    }}
-                    className="w-full text-xs p-2 rounded-xl border bg-slate-50 focus:outline-none"
-                  />
-                  <input type="hidden" name="video" value={editingSlide.video || ""} />
-                  {editingSlide.video && (
-                    <div className="mt-2 w-12 h-12 rounded-lg overflow-hidden border bg-slate-100">
-                      <video src={editingSlide.video} className="w-full h-full object-cover" muted loop></video>
-                    </div>
-                  )}
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold uppercase text-brand-gray">Box size</label>
+                    <select
+                      name="rightImageSize"
+                      defaultValue={editingSlide.rightImageSize || "medium"}
+                      className="w-full text-xs p-2.5 rounded-xl border bg-white focus:outline-none"
+                    >
+                      <option value="small">Small</option>
+                      <option value="medium">Medium</option>
+                      <option value="large">Large</option>
+                    </select>
+                    <p className="text-[9px] text-brand-gray">On phones the box shows a little smaller, below the text.</p>
+                  </div>
                 </div>
               </div>
 
@@ -4401,7 +4660,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="space-y-0.5">
                     <label className="text-[8px] font-bold text-slate-500">Overlay Opacity (0 - 1)</label>
-                    <input type="number" name="overlayOpacity" step="0.1" min="0" max="1" defaultValue={editingSlide.overlayOpacity || 0.3} className="w-full p-2 border rounded text-xs" />
+                    <input type="number" name="overlayOpacity" step="0.1" min="0" max="1" defaultValue={editingSlide.overlayOpacity ?? 0.3} className="w-full p-2 border rounded text-xs" />
                   </div>
                   <div className="space-y-0.5">
                     <label className="text-[8px] font-bold text-slate-500">Text Align</label>
@@ -4468,9 +4727,10 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 bg-brand-pink text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all border-0 cursor-pointer"
+                  disabled={slideUploads > 0}
+                  className="flex-1 py-3 bg-brand-pink text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-brand-pink/20 transition-all border-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                 >
-                  Save Slide Properties
+                  {slideUploads > 0 ? "Uploading…" : "Save Slide"}
                 </button>
               </div>
             </form>
@@ -4521,6 +4781,7 @@ export default function AdminDashboard() {
       )}
 
       {/* ── Success Toast ─────────────────────────────────────────────────── */}
+      <SaveStatusPill />
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-[1000] bg-emerald-600 text-white text-xs font-bold px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 animate-slide-up">
           <Check className="w-4 h-4 shrink-0" />

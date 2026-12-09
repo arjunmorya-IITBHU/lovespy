@@ -4,7 +4,8 @@ import React, { useRef, useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, ArrowRight, Heart, ShoppingCart, Star, Play, Award } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { getCategories, getProducts, Product, getEffectiveStock, getHeroSlides, HeroSlide, HeroSliderSettings, getHeroSliderSettings, getActiveHeroSlides, trackHeroView, trackHeroClick, getSiteInfo } from "@/lib/db";
+import { heroSideImageClass } from "@/components/heroSideImage";
+import { getCategories, getProducts, Product, getEffectiveStock, getHeroSlides, HeroSlide, HeroSliderSettings, getHeroSliderSettings, getActiveHeroSlides, trackHeroView, trackHeroClick, getSiteInfo, getSeasonalCampaigns } from "@/lib/db";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 
@@ -36,6 +37,7 @@ export default function Home() {
   }, []);
 
   const isLoggedIn = !!user;
+  const liveCampaigns = getSeasonalCampaigns().filter((c) => c.isEnabled && c.slug);
   const activeSlides = getActiveHeroSlides(heroSlides, isMobile, isTablet, isLoggedIn);
 
   // Auto rotation interval trigger
@@ -470,17 +472,19 @@ export default function Home() {
             <section id="homepage-hero-section" className="relative rounded-3xl overflow-hidden glass-card shadow-lg flex flex-col items-center justify-center border-brand-pink/10 min-h-[460px] select-none w-full">
               {/* Background media */}
               <div className="absolute inset-0 z-0 transition-opacity duration-500">
-                {slide.backgroundType === 'video' && slide.video && !isMobile ? (
+                {slide.backgroundType === 'video' && slide.video ? (
                   <video
                     src={slide.video}
                     key={slide.video}
+                    poster={bgImageSrc || undefined}
                     className="w-full h-full object-cover"
                     autoPlay
                     loop
                     muted
                     playsInline
+                    preload="auto"
                   />
-                ) : slide.backgroundType === 'image' ? (
+                ) : slide.backgroundType === 'image' || slide.backgroundType === 'video' ? (
                   <img
                     src={bgImageSrc || "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=800"}
                     alt="Beautiful Hamper"
@@ -494,12 +498,12 @@ export default function Home() {
                 )}
                 <div
                   className="absolute inset-0"
-                  style={{ backgroundColor: slide.overlayColor || "#000000", opacity: slide.overlayOpacity || 0.3 }}
+                  style={{ backgroundColor: slide.overlayColor || "#000000", opacity: slide.overlayOpacity ?? 0.3 }}
                 />
               </div>
 
               {/* Content wrapper layer */}
-              <div className={`relative z-10 flex flex-col md:flex-row items-center justify-between w-full h-full p-8 md:p-16 gap-8 transition-all duration-300 hero-content-wrapper ${posClass}`}>
+              <div className={`relative z-10 flex flex-col md:flex-row items-center justify-between w-full h-full px-6 pt-8 pb-12 sm:p-8 md:p-16 gap-6 md:gap-8 transition-all duration-300 hero-content-wrapper ${posClass}`}>
                 <div className={`flex-1 max-w-xl space-y-6 flex flex-col ${alignClass}`} style={{ color: slide.textColor || '#ffffff' }}>
                   {slide.badgeLabel ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-pinkLight border border-brand-pink/20 text-xs font-bold text-brand-pink">
@@ -543,8 +547,8 @@ export default function Home() {
                   </div>
                 </div>
                 {slide.rightImage && (
-                  <div className="flex-1 relative flex justify-center items-center shrink-0 w-full md:w-auto">
-                    <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden border border-white/20 shadow-2xl bg-white/10 backdrop-blur-md">
+                  <div className="relative flex justify-center items-center shrink-0 w-full md:w-auto">
+                    <div className={`${heroSideImageClass(slide.rightImageSize)} rounded-3xl overflow-hidden border-4 border-white/70 shadow-2xl bg-white/10 backdrop-blur-md`}>
                       <img 
                         src={isMobile && slide.rightImageMobile ? slide.rightImageMobile : slide.rightImage} 
                         className="w-full h-full object-cover select-none pointer-events-none" 
@@ -560,13 +564,13 @@ export default function Home() {
                 <>
                   <button
                     onClick={() => setCurrentSlideIndex(prev => (prev - 1 + activeSlides.length) % activeSlides.length)}
-                    className="absolute left-4 top-1/2 transform -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 text-white z-20 flex items-center justify-center backdrop-blur-md border border-white/10 transition-colors"
+                    className="absolute left-4 top-1/2 transform -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 text-white z-20 hidden sm:flex items-center justify-center backdrop-blur-md border border-white/10 transition-colors"
                   >
                     <ArrowRight className="w-5 h-5 rotate-180" />
                   </button>
                   <button
                     onClick={() => setCurrentSlideIndex(prev => (prev + 1) % activeSlides.length)}
-                    className="absolute right-4 top-1/2 transform -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 text-white z-20 flex items-center justify-center backdrop-blur-md border border-white/10 transition-colors"
+                    className="absolute right-4 top-1/2 transform -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 text-white z-20 hidden sm:flex items-center justify-center backdrop-blur-md border border-white/10 transition-colors"
                   >
                     <ArrowRight className="w-5 h-5" />
                   </button>
@@ -613,6 +617,42 @@ export default function Home() {
 
       </section>
  
+      {/* Seasonal collections (managed in Admin → Seasonal collections & Campaigns) */}
+      {liveCampaigns.length > 0 && (
+        <section className="space-y-6">
+          <div className="text-center max-w-xl mx-auto space-y-2">
+            <h2 className="font-display font-bold text-2xl md:text-3xl">Seasonal Collections</h2>
+            <p className="text-xs text-brand-gray">Limited-time picks for the moments coming up</p>
+          </div>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${liveCampaigns.length >= 3 ? "lg:grid-cols-3" : ""} gap-4`}>
+            {liveCampaigns.map((camp) => (
+              <Link
+                key={camp.id}
+                href={`/collections/${encodeURIComponent(camp.slug)}`}
+                className="group relative rounded-3xl overflow-hidden aspect-[16/9] shadow-md border border-brand-pink/10 bg-gradient-to-br from-brand-pink to-brand-lavender"
+              >
+                {camp.bannerImage && (
+                  <img
+                    src={camp.bannerImage}
+                    alt={camp.name}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                <div className="absolute bottom-0 left-0 right-0 p-5 text-white space-y-1">
+                  <h3 className="font-display font-bold text-lg leading-tight">{camp.name}</h3>
+                  {camp.tagline && <p className="text-xs opacity-90">{camp.tagline}</p>}
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold pt-1">
+                    Shop the collection <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Trending Ready-made Hampers Carousel */}
       <section className="space-y-6 overflow-hidden">
         <div className="flex items-end justify-between border-b border-brand-pink/5 pb-4 px-2">
