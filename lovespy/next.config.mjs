@@ -13,6 +13,7 @@ const csp = [
   "media-src 'self' data: blob: https:",
   "connect-src 'self' https://api.cloudinary.com https://api.postalpincode.in https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com",
   "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+  "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

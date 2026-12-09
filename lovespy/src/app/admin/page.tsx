@@ -1141,7 +1141,13 @@ export default function AdminDashboard() {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => {
+                  setActiveTab(tab.id as any);
+                  // On phones the menu sits above the content: jump down to the chosen section.
+                  if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                    setTimeout(() => document.getElementById("admin-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                  }
+                }}
                 className={`w-full text-left py-3 px-4 hover:bg-brand-pinkLight transition-all flex items-center gap-2 border-b border-brand-pink/5 ${
                   isActive ? "bg-brand-pinkLight text-brand-pink border-l-4 border-l-brand-pink pl-3" : "text-brand-charcoal"
                 }`}
@@ -1161,7 +1167,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* RIGHT CMS PANEL WORKSPACE */}
-      <div className="lg:col-span-4 glass-card p-6 sm:p-8 rounded-3xl border-brand-pink/15 shadow-md bg-white space-y-6">
+      <div id="admin-workspace" className="lg:col-span-4 glass-card p-4 sm:p-8 rounded-3xl border-brand-pink/15 shadow-md bg-white space-y-6 scroll-mt-20 min-w-0">
         
         {/* MODULE 1: OFFERS */}
         {activeTab === "offers" && (

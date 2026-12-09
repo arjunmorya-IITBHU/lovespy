@@ -3,9 +3,11 @@
 import React, { useState, useEffect } from "react";
 import { useCart } from "@/context/CartContext";
 import { motion, AnimatePresence } from "framer-motion";
+import { usePathname } from "next/navigation";
 
 export default function AvatarWidget() {
   const { calculateSubtotal } = useCart();
+  const pathname = usePathname();
   const [bubbleOpen, setBubbleOpen] = useState(false);
   const [bubbleText, setBubbleText] = useState("");
   const [emotion, setEmotion] = useState<"angry" | "neutral" | "happy" | "excited" | "inlove">("angry");
@@ -203,8 +205,11 @@ export default function AvatarWidget() {
     inlove: "bg-[#FFF0F2] border-brand-pink/45 shadow-brand-pink/20",
   };
 
+  // Keep the helper out of the way where people fill forms or pay.
+  if (pathname?.startsWith("/checkout") || pathname?.startsWith("/admin")) return null;
+
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end pointer-events-none">
+    <div className="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-30 flex flex-col items-end pointer-events-none">
       <AnimatePresence>
         {bubbleOpen && (
           <motion.div
@@ -215,7 +220,7 @@ export default function AvatarWidget() {
               setBubbleOpen(false);
               sessionStorage.setItem('mascot_bubble_hidden', 'true');
             }}
-            className="glass-card text-brand-charcoal p-4 rounded-2xl rounded-br-none text-xs font-semibold shadow-glass max-w-[240px] mb-2 pointer-events-auto cursor-pointer border-brand-pink/30 leading-relaxed"
+            className="glass-card text-brand-charcoal p-3 sm:p-4 rounded-2xl rounded-br-none text-[11px] sm:text-xs font-semibold shadow-glass max-w-[200px] sm:max-w-[240px] mb-2 pointer-events-auto cursor-pointer border-brand-pink/30 leading-relaxed"
           >
             <div className="flex items-start gap-1.5">
               <span className="text-brand-pink">💡</span>
@@ -233,7 +238,8 @@ export default function AvatarWidget() {
           setBubbleOpen(nextState);
           sessionStorage.setItem('mascot_bubble_hidden', nextState ? 'false' : 'true');
         }}
-        className={`w-20 h-20 rounded-2xl ${colors[emotion]} border-2 flex items-center justify-center shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto relative overflow-hidden`}
+        aria-label="Gift helper"
+        className={`w-14 h-14 sm:w-20 sm:h-20 rounded-2xl ${colors[emotion]} border-2 flex items-center justify-center shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 pointer-events-auto relative overflow-hidden`}
       >
         <div className="w-11/12 h-11/12 mt-1">
           {renderMascot()}

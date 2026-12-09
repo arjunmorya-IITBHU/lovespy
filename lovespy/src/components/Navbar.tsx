@@ -19,14 +19,14 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 w-full glass-card border-b border-brand-pink/10 transition-all duration-300">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-2">
         
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-3.5 group">
-          <Logo className="w-16 h-16 group-hover:scale-105 transition-transform duration-300" />
+        <Link href="/" className="flex items-center gap-2 sm:gap-3.5 group min-w-0 shrink">
+          <Logo className="w-11 h-11 sm:w-16 sm:h-16 shrink-0 group-hover:scale-105 transition-transform duration-300" />
           <div>
-            <span className="font-display font-bold text-2xl tracking-wider bg-gradient-to-r from-brand-pink via-brand-lavender to-brand-charcoal bg-clip-text text-transparent">LOVESPY</span>
-            <span className="block text-[8px] text-brand-gray tracking-widest font-semibold uppercase -mt-1">Every gift tells a story</span>
+            <span className="font-display font-bold text-lg sm:text-2xl tracking-wider bg-gradient-to-r from-brand-pink via-brand-lavender to-brand-charcoal bg-clip-text text-transparent">LOVESPY</span>
+            <span className="hidden min-[380px]:block text-[7px] sm:text-[8px] text-brand-gray tracking-wider sm:tracking-widest font-semibold uppercase -mt-1 whitespace-nowrap">Every gift tells a story</span>
           </div>
         </Link>
 
@@ -47,10 +47,10 @@ export default function Navbar() {
         </nav>
 
         {/* Nav Icons */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-0.5 sm:gap-4 shrink-0">
           
           {/* Wishlist */}
-          <Link href="/dashboard?tab=wishlist" className="p-2.5 rounded-full hover:bg-brand-pinkLight text-brand-charcoal hover:text-brand-pink transition-colors relative">
+          <Link href="/dashboard?tab=wishlist" aria-label="Wishlist" className="p-2 sm:p-2.5 rounded-full hover:bg-brand-pinkLight text-brand-charcoal hover:text-brand-pink transition-colors relative">
             <Heart className="w-5 h-5" />
             {wishlist.length > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 bg-brand-pink text-white rounded-full text-[9px] flex items-center justify-center font-bold">
@@ -60,7 +60,7 @@ export default function Navbar() {
           </Link>
 
           {/* Cart Bag */}
-          <Link href="/cart" className="p-2.5 rounded-full hover:bg-brand-lavenderLight text-brand-charcoal hover:text-brand-lavender transition-colors relative">
+          <Link href="/cart" aria-label="Cart" className="p-2 sm:p-2.5 rounded-full hover:bg-brand-lavenderLight text-brand-charcoal hover:text-brand-lavender transition-colors relative">
             <ShoppingBag className="w-5 h-5" />
             {cartCount > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 bg-brand-lavender text-white rounded-full text-[9px] flex items-center justify-center font-bold">
@@ -103,7 +103,7 @@ export default function Navbar() {
           </div>
 
           {/* Mobile Menu trigger */}
-          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="lg:hidden p-2 text-brand-charcoal hover:bg-brand-pinkLight rounded-full">
+          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="Menu" className="lg:hidden p-2 text-brand-charcoal hover:bg-brand-pinkLight rounded-full">
             <Menu className="w-5 h-5" />
           </button>
 
@@ -122,6 +122,19 @@ export default function Navbar() {
           <Link href="/digital-wishes" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Custom Surprise Page</Link>
           <Link href="/dashboard?tab=orders" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Track Order</Link>
           <Link href="/contact" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-brand-pink transition-colors">Contact Us</Link>
+          <div className="border-t border-brand-pink/10 pt-3 flex flex-wrap gap-2">
+            {user ? (
+              <>
+                <Link href="/dashboard" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold bg-brand-pinkLight text-brand-pink"><UserIcon className="w-4 h-4" /> My Account</Link>
+                <button onClick={() => { setMobileMenuOpen(false); logout(); }} className="flex items-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 text-brand-charcoal border-0 cursor-pointer"><LogOut className="w-4 h-4" /> Log Out</button>
+              </>
+            ) : (
+              <button onClick={() => { setMobileMenuOpen(false); openLoginModal(); }} className="flex items-center gap-1.5 py-2 px-4 rounded-xl text-xs font-bold bg-gradient-to-r from-brand-pink to-brand-lavender text-white border-0 cursor-pointer"><LogIn className="w-4 h-4" /> Log In</button>
+            )}
+            {isAdmin && (
+              <Link href="/admin" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold bg-brand-lavenderLight text-brand-lavender"><ShieldCheck className="w-4 h-4" /> Admin Panel</Link>
+            )}
+          </div>
         </div>
       )}
     </header>
