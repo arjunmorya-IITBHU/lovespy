@@ -49,6 +49,8 @@ See `.env.example` for the full list with comments. Required for production:
 | `RAZORPAY_WEBHOOK_SECRET` | from Razorpay → Webhooks |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | SMS for login codes |
 
+Recommended: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (photo/video storage — without them, uploads go into MongoDB and fill the free 512 MB quickly).
+
 Optional: `SMTP_*` (email codes) and `SHIPROCKET_WEBHOOK_TOKEN`.
 
 > In a `.env.local` file, write each `$` in the password hash as `\$` (the script prints it that way). In the Vercel dashboard, paste the hash without the backslashes.

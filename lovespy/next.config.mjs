@@ -11,7 +11,7 @@ const csp = [
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
-  "connect-src 'self' https://api.postalpincode.in https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com",
+  "connect-src 'self' https://api.cloudinary.com https://api.postalpincode.in https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com",
   "frame-src https://api.razorpay.com https://checkout.razorpay.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
